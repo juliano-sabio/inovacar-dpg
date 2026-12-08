@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: inovacar-api
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    plan: free
+    healthCheckPath: /saude
+    envVars:
+      - key: CAR_DADOS
+        value: https://juliano-sabio.github.io/inovacar-dpg
