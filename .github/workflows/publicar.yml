@@ -1,0 +1,47 @@
+name: Publicar pacote estático
+
+on:
+  workflow_run:
+    workflows: ["Fotografia semanal do CAR"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publicar:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install -r data-pipeline/requirements.txt
+      - name: Baixar todas as fotografias
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p coletas
+          for tag in $(gh release list --limit 1000 --json tagName --jq '.[].tagName | select(startswith("fotografia-"))'); do
+            gh release download "$tag" -D coletas --pattern 'fotografia_*.parquet'
+          done
+          ls -la coletas
+      - name: Build
+        run: python data-pipeline/build.py --fotografias coletas --saida publico --tiles
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: publico
+      - id: deploy
+        uses: actions/deploy-pages@v5
