@@ -79,7 +79,7 @@ export function Resultados({ filtros, total, linhas, pagina, mudarPagina, seleci
                 <TableRow key={cod} data-state={cod === selecionado ? 'selected' : undefined}>
                   <TableCell className="max-w-32 py-1">
                     <button type="button" onClick={() => selecionar(cod)} title={cod}
-                            className="block w-full truncate text-left font-mono text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
+                            className="block w-full truncate py-0 pointer-coarse:py-2.5 text-left font-mono text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
                       {cod}
                     </button>
                   </TableCell>

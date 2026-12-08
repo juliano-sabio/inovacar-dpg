@@ -104,7 +104,7 @@ export function Mapa({ uf, limites, codigos, geometria, escuro, aoClicar }: Prop
   return (
     <div className="relative h-full min-h-[24rem] w-full">
       <div ref={div} className="absolute! inset-0" role="region" aria-label="Mapa dos imóveis" />
-      <ul aria-label="Legenda" className="absolute bottom-6 left-2 grid gap-0.5 border bg-card/95 px-2 py-1.5 text-xs">
+      <ul aria-label="Legenda" className="absolute bottom-10 left-2 grid gap-0.5 border bg-card/95 px-2 py-1.5 text-xs">
         {Object.entries(STATUS).map(([s, nome]) => (
           <li key={s} className="flex items-center gap-1.5">
             <span aria-hidden className="size-2.5" style={{ background: `var(--status-${s.toLowerCase()})` }} />

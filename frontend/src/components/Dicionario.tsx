@@ -20,9 +20,9 @@ export function Dicionario() {
       <header>
         <h2 className="text-base font-semibold">Dicionário de dados</h2>
         <p className="text-muted-foreground">
-          Fonte: <a className="text-primary hover:underline" href={dic.fonte.wfs}>WFS público do Sicar</a>, camada{' '}
+          Fonte: <a className="text-primary underline underline-offset-2" href={dic.fonte.wfs}>WFS público do Sicar</a>, camada{' '}
           <code className="font-mono">{dic.fonte.camada}</code>, coleta {dic.fonte.frequencia}.{' '}
-          Versão legível por máquina: <a className="text-primary hover:underline" href="dicionario.json">dicionario.json</a>.
+          Versão legível por máquina: <a className="text-primary underline underline-offset-2" href="dicionario.json">dicionario.json</a>.
         </p>
       </header>
 

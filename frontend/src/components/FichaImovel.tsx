@@ -50,7 +50,7 @@ export function FichaImovel({ ficha, fechar, selecionar, primeiraFotografia }: P
             {ficha.sobreposicoes.map((s) => (
               <li key={s.cod_imovel as string} className="flex justify-between gap-2">
                 <button type="button" onClick={() => selecionar(s.cod_imovel as string)}
-                        className="truncate font-mono text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                        className="truncate py-1 pointer-coarse:py-2.5 font-mono text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                   {s.cod_imovel as string}
                 </button>
                 <span className="shrink-0 font-mono">{numeroBR(s.area_ha as number, 2)} ha</span>
@@ -78,7 +78,7 @@ export function FichaImovel({ ficha, fechar, selecionar, primeiraFotografia }: P
       </div>
 
       <a href={`${API}/imoveis/${encodeURIComponent(cod)}`} target="_blank" rel="noreferrer"
-         className="inline-flex items-center gap-1 text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+         className="inline-flex items-center gap-1 pointer-coarse:min-h-9 text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         Mesmo imóvel na API <ExternalLink className="size-4" aria-hidden />
       </a>
     </section>

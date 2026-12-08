@@ -74,7 +74,7 @@ export function LinhaDoTempo({ selecionar }: { selecionar: (cod: string) => void
               <td className="py-1 pr-3 font-mono">{dataBR(m.data_para as string)}</td>
               <td className="pr-3">
                 <button type="button" onClick={() => selecionar(m.cod_imovel as string)}
-                        className="whitespace-nowrap font-mono text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                        className="whitespace-nowrap py-1 pointer-coarse:py-2.5 font-mono text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                   {m.cod_imovel as string}
                 </button>
               </td>

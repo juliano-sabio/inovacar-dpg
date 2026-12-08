@@ -149,7 +149,7 @@ export default function App() {
             )}
             {aviso && <p role="status" className="absolute top-2 left-14 border bg-card px-2 py-1 text-xs">{aviso}</p>}
             {cod && (
-              <div className="absolute inset-x-2 bottom-2 grid max-h-[60%] grid-rows-[minmax(0,1fr)] sm:inset-x-auto sm:top-2 sm:right-2 sm:bottom-auto sm:max-h-[calc(100%-1rem)] sm:w-96">
+              <div className="absolute inset-x-2 bottom-10 grid max-h-[60%] grid-rows-[minmax(0,1fr)] sm:inset-x-auto sm:top-2 sm:right-2 sm:bottom-auto sm:max-h-[calc(100%-3rem)] sm:w-96">
                 {ficha ? (
                   <FichaImovel ficha={ficha} fechar={() => irPara('/')} selecionar={selecionar}
                                primeiraFotografia={ufAtual?.[1].fotografias[0].data ?? ''} />

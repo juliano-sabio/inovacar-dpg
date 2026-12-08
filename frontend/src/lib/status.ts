@@ -2,8 +2,8 @@ export const STATUS: Record<string, string> = { AT: 'Ativo', PE: 'Pendente', SU:
 
 // cores dos imóveis no mapa e na tabela; contraste conferido na Tarefa 9
 export const CORES_STATUS: Record<string, { claro: string; escuro: string }> = {
-  AT: { claro: '#15803d', escuro: '#4ade80' },
-  PE: { claro: '#b45309', escuro: '#fbbf24' },
+  AT: { claro: '#157a39', escuro: '#4ade80' },
+  PE: { claro: '#a84f08', escuro: '#fbbf24' },
   SU: { claro: '#b91c1c', escuro: '#f87171' },
   CA: { claro: '#57534e', escuro: '#a8a29e' },
 }
