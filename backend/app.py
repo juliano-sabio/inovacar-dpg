@@ -97,7 +97,9 @@ def criar_app(base=None, intervalo=3600):
     @app.middleware("http")
     async def etag(request: Request, call_next):
         tag = dados.etag
-        if request.method == "GET" and request.headers.get("if-none-match") == tag:
+        # comparação fraca (RFC 9110): ignora o W/ que o proxy do Render acrescenta
+        pedidas = {t.strip().removeprefix("W/") for t in request.headers.get("if-none-match", "").split(",")}
+        if request.method == "GET" and tag in pedidas:
             return Response(status_code=304, headers={"ETag": tag})
         resposta = await call_next(request)
         if request.method == "GET" and resposta.status_code == 200:

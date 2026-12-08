@@ -111,6 +111,8 @@ def test_etag_devolve_304_na_mesma_versao(api):
     tag = r.headers["etag"]
     assert api.get("/imoveis", params={"limite": 1}, headers={"If-None-Match": tag}).status_code == 304
     assert api.get("/imoveis", params={"limite": 1}, headers={"If-None-Match": '"outra"'}).status_code == 200
+    # o proxy do Render entrega o ETag como fraco (W/"..."); a comparação do If-None-Match ignora o W/
+    assert api.get("/imoveis", params={"limite": 1}, headers={"If-None-Match": f'"x", W/{tag}'}).status_code == 304
 
 
 @pytest.mark.parametrize("formato, tipo", [("csv", "text/csv"), ("geojson", "application/geo+json"),
