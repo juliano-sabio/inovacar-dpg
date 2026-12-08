@@ -1,0 +1,34 @@
+name: Fotografia semanal do CAR
+
+on:
+  schedule:
+    - cron: "0 9 * * 1"   # segunda-feira, 06:00 em Brasília
+  workflow_dispatch:
+    inputs:
+      uf:
+        description: UF a coletar
+        default: rr
+
+permissions:
+  contents: write
+
+jobs:
+  coletar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r data-pipeline/requirements.txt
+      - name: Coletar
+        run: python data-pipeline/coletar.py --uf "${{ inputs.uf || 'rr' }}" --saida coletas
+      - name: Publicar Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          f=$(ls coletas/fotografia_*.parquet)
+          tag=$(basename "$f" .parquet | tr '_' '-')
+          gh release create "$tag" "$f" --title "$tag" \
+            --notes "Fotografia do WFS público do Sicar (sicar_imoveis). Coletada pelo workflow ${{ github.run_id }}."
