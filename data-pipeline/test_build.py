@@ -114,7 +114,7 @@ def test_build_completo_gera_pacote_dicionario_e_manifesto(tmp_path):
     build.build(pasta, pub)
 
     assert sorted(p.relative_to(pub).as_posix() for p in pub.rglob("*") if p.is_file()) == [
-        "dicionario.json", "index.html", "manifesto.json", "rr/imoveis.parquet", "rr/mudancas.parquet",
+        "dados.html", "dicionario.json", "manifesto.json", "rr/imoveis.parquet", "rr/mudancas.parquet",
         "rr/sobreposicoes.parquet"]
 
     dic = json.loads((pub / "dicionario.json").read_text(encoding="utf-8"))
@@ -140,7 +140,7 @@ def test_build_completo_gera_pacote_dicionario_e_manifesto(tmp_path):
 
     # página da raiz: links relativos para todos os arquivos, números da UF e campos do dicionário
     import re
-    pagina = (pub / "index.html").read_text(encoding="utf-8")
+    pagina = (pub / "dados.html").read_text(encoding="utf-8")
     assert set(re.findall(r'href="([^":]+)"', pagina)) == set(man["arquivos"]) | {"manifesto.json"}
     assert "2026-12-08" in pagina and "210" in pagina and "45" in pagina
     assert all(f"<code>{c}</code>" in pagina for c in dic["campos"])

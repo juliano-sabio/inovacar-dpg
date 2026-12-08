@@ -7,6 +7,7 @@
   <saida>/<uf>/imoveis.pmtiles        só com --tiles (Docker + tippecanoe)
   <saida>/dicionario.json
   <saida>/manifesto.json
+  <saida>/dados.html                  o que foi publicado e como consultar (o portal ocupa index.html)
 
     python build.py --fotografias ../coletas --saida ../publico [--tiles]
 """
@@ -180,7 +181,7 @@ def pmtiles(con, destino):
                 GROUP BY cod) n ON n.cod = i.cod_imovel
             ) TO '{entrada.as_posix()}' WITH (FORMAT GDAL, DRIVER 'GeoJSONSeq')""")
         subprocess.run(["docker", "run", "--rm", "-v", f"{Path(tmp).resolve()}:/tiles", imagem,
-                        "tippecanoe", "-o", "/tiles/imoveis.pmtiles", "--force", "-zg",
+                        "tippecanoe", "-o", "/tiles/imoveis.pmtiles", "--force", "-z12",
                         "--drop-densest-as-needed", "--extend-zooms-if-still-dropping",
                         "-l", "imoveis", "/tiles/imoveis.geojsonl"], check=True)
         destino.write_bytes((Path(tmp) / "imoveis.pmtiles").read_bytes())
@@ -195,7 +196,7 @@ def tamanho(b):
 
 
 def pagina(manifesto, dic):
-    """index.html da raiz do Pages: o que foi publicado, de quando, e como consultar."""
+    """dados.html (o portal ocupa index.html): o que foi publicado, de quando, e como consultar."""
     e = html.escape
     arqs = manifesto["arquivos"]
     partes = [f"""<!DOCTYPE html>
@@ -293,7 +294,7 @@ def build(pasta, saida, tiles=False):
     manifesto["arquivos"] = {p.relative_to(saida).as_posix(): {"bytes": p.stat().st_size, "sha256": sha256(p)}
                              for p in sorted(saida.rglob("*")) if p.is_file() and p.name != "manifesto.json"}
     (saida / "manifesto.json").write_text(json.dumps(manifesto, ensure_ascii=False, indent=2), encoding="utf-8")
-    (saida / "index.html").write_text(pagina(manifesto, dic), encoding="utf-8")
+    (saida / "dados.html").write_text(pagina(manifesto, dic), encoding="utf-8")
     for uf, m in manifesto["ufs"].items():
         print(f"{uf}: {m['imoveis']} imóveis, {m['sobreposicoes']} sobreposições, {m['mudancas']} mudanças, "
               f"{len(m['fotografias'])} fotografias -> {saida / uf}")
