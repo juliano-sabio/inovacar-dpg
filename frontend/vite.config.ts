@@ -11,6 +11,6 @@ export default defineConfig(({ command }) => ({
   // no dev, os dados vêm do build local (../publico); no build, o portal é gravado junto deles
   publicDir: command === 'serve' ? '../publico' : false,
   build: { outDir: '../publico', emptyOutDir: false },
-  optimizeDeps: { exclude: ['@duckdb/duckdb-wasm'] },
+  optimizeDeps: { exclude: ['@duckdb/duckdb-wasm', 'maplibre-gl'] },
   test: { environment: 'node', testTimeout: 60_000 },
 }))

@@ -40,6 +40,17 @@ jobs:
           ls -la coletas
       - name: Build
         run: python data-pipeline/build.py --fotografias coletas --saida publico --tiles
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Portal
+        working-directory: frontend
+        run: |
+          npm ci
+          npm test
+          npm run build
       - uses: actions/upload-pages-artifact@v5
         with:
           path: publico
