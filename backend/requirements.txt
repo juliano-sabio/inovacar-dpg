@@ -1,0 +1,5 @@
+fastapi>=0.165,<0.166
+uvicorn>=0.56,<0.57
+duckdb>=2.0,<2.1
+httpx2>=2.18,<2.19
+pytest
