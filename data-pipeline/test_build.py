@@ -114,7 +114,7 @@ def test_build_completo_gera_pacote_dicionario_e_manifesto(tmp_path):
     build.build(pasta, pub)
 
     assert sorted(p.relative_to(pub).as_posix() for p in pub.rglob("*") if p.is_file()) == [
-        "dicionario.json", "manifesto.json", "rr/imoveis.parquet", "rr/mudancas.parquet",
+        "dicionario.json", "index.html", "manifesto.json", "rr/imoveis.parquet", "rr/mudancas.parquet",
         "rr/sobreposicoes.parquet"]
 
     dic = json.loads((pub / "dicionario.json").read_text(encoding="utf-8"))
@@ -137,6 +137,13 @@ def test_build_completo_gera_pacote_dicionario_e_manifesto(tmp_path):
                                     "rr/sobreposicoes.parquet"}
     for nome, info in man["arquivos"].items():
         assert info["sha256"] == hashlib.sha256((pub / nome).read_bytes()).hexdigest()
+
+    # página da raiz: links relativos para todos os arquivos, números da UF e campos do dicionário
+    import re
+    pagina = (pub / "index.html").read_text(encoding="utf-8")
+    assert set(re.findall(r'href="([^":]+)"', pagina)) == set(man["arquivos"]) | {"manifesto.json"}
+    assert "2026-12-08" in pagina and "210" in pagina and "45" in pagina
+    assert all(f"<code>{c}</code>" in pagina for c in dic["campos"])
 
 
 def docker_ativo():

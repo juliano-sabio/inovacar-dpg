@@ -12,6 +12,7 @@
 """
 import argparse
 import hashlib
+import html
 import json
 import re
 import subprocess
@@ -185,6 +186,79 @@ def pmtiles(con, destino):
         destino.write_bytes((Path(tmp) / "imoveis.pmtiles").read_bytes())
 
 
+PAGES = "https://juliano-sabio.github.io/inovacar-dpg"
+REPO = "https://github.com/juliano-sabio/inovacar-dpg"
+
+
+def tamanho(b):
+    return f"{b / 1e6:.1f} MB" if b >= 1e6 else f"{b / 1e3:.1f} kB"
+
+
+def pagina(manifesto, dic):
+    """index.html da raiz do Pages: o que foi publicado, de quando, e como consultar."""
+    e = html.escape
+    arqs = manifesto["arquivos"]
+    partes = [f"""<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dados do CAR em arquivos abertos</title>
+<style>
+:root {{ color-scheme: light dark; }}
+body {{ font: 16px/1.5 system-ui, sans-serif; max-width: 52rem; margin: 2rem auto; padding: 0 1rem; }}
+table {{ border-collapse: collapse; }}
+th, td {{ padding: .25rem 1rem .25rem 0; text-align: left; vertical-align: top; }}
+pre {{ overflow-x: auto; }}
+</style>
+</head>
+<body>
+<h1>Dados do CAR em arquivos abertos</h1>
+<p>Fotografias semanais da camada pública de imóveis do Sicar
+(<a href="{e(dic['fonte']['wfs'])}">WFS</a>), publicadas como arquivos estáticos.
+Gerado em {e(manifesto['gerado_em'])}. Código: <a href="{REPO}">{REPO}</a>.</p>
+"""]
+    for uf, m in manifesto["ufs"].items():
+        partes.append(f"""<h2>{e(uf.upper())}: fotografia de {e(m['ultima'])}</h2>
+<table>
+<tr><th>Imóveis</th><td>{m['imoveis']}</td></tr>
+<tr><th>Pares com sobreposição</th><td>{m['sobreposicoes']}</td></tr>
+<tr><th>Mudanças registradas</th><td>{m['mudancas']}</td></tr>
+<tr><th>Geometrias corrigidas</th><td>{m['geometrias_corrigidas']}</td></tr>
+<tr><th>Fotografias</th><td>{', '.join(e(f['data']) for f in m['fotografias'])}</td></tr>
+</table>
+<ul>
+""")
+        for nome, info in arqs.items():
+            if nome.startswith(f"{uf}/"):
+                desc = dic["arquivos"].get(nome.split("/", 1)[1], "")
+                partes.append(f'<li><a href="{e(nome)}">{e(nome)}</a> ({tamanho(info["bytes"])}): {e(desc)}</li>\n')
+        partes.append("</ul>\n<p>Divergências encontradas na fonte, mantidas como vieram:</p>\n<ul>\n")
+        for d in dic["por_uf"][uf]["divergencias"]:
+            partes.append(f"<li>{d['imoveis']} imóveis: {e(d['descricao'])}</li>\n")
+        partes.append("</ul>\n")
+    uf = next(iter(manifesto["ufs"]))
+    partes.append(f"""<h2>Consultar sem baixar o arquivo inteiro</h2>
+<p>Os arquivos aceitam leitura por partes (HTTP Range). No DuckDB:</p>
+<pre><code>INSTALL httpfs; LOAD httpfs; INSTALL spatial; LOAD spatial;
+SELECT cod_imovel, status_imovel, condicao, area
+FROM '{PAGES}/{e(uf)}/imoveis.parquet'
+WHERE bbox.xmin &gt; -60.8 AND bbox.xmax &lt; -60.6 AND bbox.ymin &gt; 2.7 AND bbox.ymax &lt; 2.9;</code></pre>
+<p>Também abrem no QGIS, no R (arrow, sfarrow) e no Python (pandas, geopandas).</p>
+<h2>Campos de imoveis.parquet</h2>
+<table>
+""")
+    for campo, desc in dic["campos"].items():
+        partes.append(f"<tr><td><code>{e(campo)}</code></td><td>{e(desc)}</td></tr>\n")
+    partes.append(f"""</table>
+<p>Dicionário completo, com os valores reais de cada campo: <a href="dicionario.json">dicionario.json</a> ({tamanho(arqs['dicionario.json']['bytes'])}).
+Contagens e sha256 de cada arquivo: <a href="manifesto.json">manifesto.json</a>.</p>
+</body>
+</html>
+""")
+    return "".join(partes)
+
+
 def sha256(p):
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
@@ -219,6 +293,7 @@ def build(pasta, saida, tiles=False):
     manifesto["arquivos"] = {p.relative_to(saida).as_posix(): {"bytes": p.stat().st_size, "sha256": sha256(p)}
                              for p in sorted(saida.rglob("*")) if p.is_file() and p.name != "manifesto.json"}
     (saida / "manifesto.json").write_text(json.dumps(manifesto, ensure_ascii=False, indent=2), encoding="utf-8")
+    (saida / "index.html").write_text(pagina(manifesto, dic), encoding="utf-8")
     for uf, m in manifesto["ufs"].items():
         print(f"{uf}: {m['imoveis']} imóveis, {m['sobreposicoes']} sobreposições, {m['mudancas']} mudanças, "
               f"{len(m['fotografias'])} fotografias -> {saida / uf}")
