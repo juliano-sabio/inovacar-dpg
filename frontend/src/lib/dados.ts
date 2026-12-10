@@ -9,10 +9,13 @@ export type Linha = Record<string, unknown>
 export type Manifesto = {
   gerado_em: string
   ufs: Record<string, { ultima: string; imoveis: number; fotografias: { data: string }[] }>
+  arquivos: Record<string, { bytes: number; sha256: string }>
 }
 export type Bbox = { xmin: number; ymin: number; xmax: number; ymax: number }
 
 export const url = (nome: string) => new URL(nome, document.baseURI).href
+/** URL de um arquivo do pacote com o hash da versão: o cache do navegador nunca mistura trechos de versões diferentes. */
+export const urlVersao = (nome: string) => `${url(nome)}?v=${manifesto.arquivos[nome]?.sha256.slice(0, 12) ?? ''}`
 export const POR_PAGINA = 50
 
 let db: duckdb.AsyncDuckDB
@@ -21,7 +24,7 @@ let espacial: Promise<unknown> | undefined
 export let manifesto: Manifesto
 
 const arquivos = (tabela: string) =>
-  `[${Object.keys(manifesto.ufs).map((uf) => `'${url(`${uf}/${tabela}.parquet`)}'`).join(', ')}]`
+  `[${Object.keys(manifesto.ufs).map((uf) => `'${urlVersao(`${uf}/${tabela}.parquet`)}'`).join(', ')}]`
 
 // o Arrow devolve BIGINT como BigInt, que quebra JSON e toLocaleString; vira number
 const sem64 = (v: unknown) => (typeof v === 'bigint' ? Number(v) : v)
@@ -52,7 +55,7 @@ async function abrirDados() {
   // Content-Length comprimido; com estas opções o tamanho vem do GET bytes=0-0 + HEAD com Range (sem gzip).
   await db.open({ filesystem: { forceFullHTTPReads: false, allowFullHTTPReads: true, reliableHeadRequests: false } })
   con = await db.connect()
-  manifesto = await (await fetch(url('manifesto.json'))).json()
+  manifesto = await (await fetch(url('manifesto.json'), { cache: 'no-cache' })).json()
   await con.query(`CREATE TABLE imoveis AS
     SELECT cod_imovel, status_imovel, condicao, area, uf, municipio, cod_municipio_ibge, tipo_imovel,
            m_fiscal, dat_criacao, geometria_corrigida, bbox
@@ -111,7 +114,7 @@ const carregarEspacial = () => (espacial ??= con.query('INSTALL spatial; LOAD sp
 export async function geometria(cod: string, uf: string, bbox: Bbox): Promise<GeoJSON.Geometry | null> {
   await carregarEspacial()
   const [l] = await consultar(
-    `SELECT ST_AsGeoJSON(geometry) AS g FROM read_parquet('${url(`${uf.toLowerCase()}/imoveis.parquet`)}')
+    `SELECT ST_AsGeoJSON(geometry) AS g FROM read_parquet('${urlVersao(`${uf.toLowerCase()}/imoveis.parquet`)}')
      WHERE bbox.xmin = ? AND bbox.ymin = ? AND cod_imovel = ?`, [bbox.xmin, bbox.ymin, cod])
   return l ? JSON.parse(l.g as string) : null
 }
@@ -141,7 +144,7 @@ export async function exportar(f: Filtros, formato: Formato): Promise<Blob> {
   const ufs = Object.keys(manifesto.ufs)
   await con.query(`CREATE OR REPLACE TEMP TABLE recorte_geo AS
     SELECT r.*, p.geometry FROM recorte r
-    JOIN read_parquet([${ufs.map((uf) => `'${url(`${uf}/imoveis.parquet`)}'`).join(', ')}]) p USING (cod_imovel)`)
+    JOIN read_parquet([${ufs.map((uf) => `'${urlVersao(`${uf}/imoveis.parquet`)}'`).join(', ')}]) p USING (cod_imovel)`)
   if (formato === 'parquet') {
     await con.query(`COPY recorte_geo TO 'recorte.parquet' (FORMAT PARQUET, COMPRESSION ZSTD)`)
     return new Blob([await db.copyFileToBuffer('recorte.parquet') as Uint8Array<ArrayBuffer>], { type: 'application/vnd.apache.parquet' })

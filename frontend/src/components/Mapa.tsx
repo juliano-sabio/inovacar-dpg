@@ -3,7 +3,7 @@ import * as maplibregl from 'maplibre-gl'
 import type { FilterSpecification, GeoJSONSource } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { Protocol } from 'pmtiles'
-import { url } from '@/lib/dados'
+import { urlVersao } from '@/lib/dados'
 import { CORES_STATUS, STATUS } from '@/lib/status'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 
@@ -42,7 +42,7 @@ function adicionarCamadas(m: maplibregl.Map, uf: string, escuro: boolean) {
   const tema = escuro ? 'escuro' : 'claro'
   const cor = ['match', ['get', 'status_imovel'],
     ...Object.entries(CORES_STATUS).flatMap(([s, c]) => [s, c[tema]]), '#888888'] as unknown as maplibregl.ExpressionSpecification
-  m.addSource('imoveis', { type: 'vector', url: `pmtiles://${url(`${uf}/imoveis.pmtiles`)}` })
+  m.addSource('imoveis', { type: 'vector', url: `pmtiles://${urlVersao(`${uf}/imoveis.pmtiles`)}` })
   m.addLayer({ id: 'imoveis-preenchimento', type: 'fill', source: 'imoveis', 'source-layer': 'imoveis',
                paint: { 'fill-color': cor, 'fill-opacity': 0.3 } })
   m.addLayer({ id: 'imoveis-contorno', type: 'line', source: 'imoveis', 'source-layer': 'imoveis',
