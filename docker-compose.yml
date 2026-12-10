@@ -1,0 +1,38 @@
+# Sobe o protótipo localmente com a amostra real de Roraima (sample-data/):
+#   docker compose up --build
+#   portal: http://localhost:8080   API: http://localhost:8000/docs
+# O pacote é gerado num volume; o repositório é montado só para leitura.
+services:
+  pacote:
+    build: { context: data-pipeline, dockerfile: tippecanoe.Dockerfile }
+    working_dir: /repo
+    environment: { PYTHONDONTWRITEBYTECODE: "1" }
+    volumes: [".:/repo:ro", "publico:/publico"]
+    command: python3 data-pipeline/build.py --fotografias sample-data --saida /publico --tiles
+
+  portal:
+    image: node:24-slim
+    volumes: ["./frontend:/src:ro", "publico:/publico"]
+    command: >-
+      sh -c "mkdir -p /tmp/f && tar -C /src --exclude=node_modules -cf - . | tar -C /tmp/f -xf - &&
+      cd /tmp/f && npm ci --no-audit --no-fund &&
+      npx vite build --outDir /publico --emptyOutDir false"
+    depends_on: { pacote: { condition: service_completed_successfully } }
+
+  web:
+    image: nginx:1.27-alpine
+    volumes: ["publico:/usr/share/nginx/html:ro"]
+    ports: ["8080:80"]
+    # o worker do MapLibre é .mjs, que o nginx 1.27 serve como octet-stream
+    command: sh -c "sed -i 's|application/javascript *js;|application/javascript js mjs;|' /etc/nginx/mime.types && nginx -g 'daemon off;'"
+    depends_on: { portal: { condition: service_completed_successfully } }
+
+  api:
+    build: { context: ., dockerfile: backend/Dockerfile }
+    environment: { CAR_DADOS: /publico }
+    volumes: ["publico:/publico:ro"]
+    ports: ["8000:8000"]
+    depends_on: { pacote: { condition: service_completed_successfully } }
+
+volumes:
+  publico:

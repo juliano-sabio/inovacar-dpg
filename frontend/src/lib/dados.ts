@@ -29,7 +29,7 @@ const arquivos = (tabela: string) =>
 // o Arrow devolve BIGINT como BigInt, que quebra JSON e toLocaleString; vira number
 const sem64 = (v: unknown) => (typeof v === 'bigint' ? Number(v) : v)
 
-async function consultar(sql: string, params: unknown[] = []): Promise<Linha[]> {
+export async function consultar(sql: string, params: unknown[] = []): Promise<Linha[]> {
   const st = await con.prepare(sql)
   try {
     const tabela = await st.query(...params)

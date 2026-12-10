@@ -16,6 +16,7 @@ import hashlib
 import html
 import json
 import re
+import shutil
 import subprocess
 import tempfile
 from datetime import date, datetime, timezone
@@ -165,11 +166,13 @@ def medir(con):
 
 
 def pmtiles(con, destino):
-    """Tiles da tabela `imovel` via tippecanoe em container (sem build nativo no Windows)."""
-    imagem = "inovacar-tippecanoe"
-    pasta_dockerfile = Path(__file__).parent
-    subprocess.run(["docker", "build", "-q", "-t", imagem, "-f",
-                    str(pasta_dockerfile / "tippecanoe.Dockerfile"), str(pasta_dockerfile)], check=True)
+    """Tiles da tabela `imovel` via tippecanoe: o instalado, se houver (docker-compose), senão em container."""
+    nativo = shutil.which("tippecanoe")
+    if not nativo:
+        imagem = "inovacar-tippecanoe"
+        pasta_dockerfile = Path(__file__).parent
+        subprocess.run(["docker", "build", "-q", "-t", imagem, "-f",
+                        str(pasta_dockerfile / "tippecanoe.Dockerfile"), str(pasta_dockerfile)], check=True)
     with tempfile.TemporaryDirectory() as tmp:
         entrada = Path(tmp) / "imoveis.geojsonl"
         con.execute(f"""COPY (
@@ -180,10 +183,14 @@ def pmtiles(con, destino):
                                                 UNION ALL SELECT cod_imovel_b FROM sobreposicao)
                 GROUP BY cod) n ON n.cod = i.cod_imovel
             ) TO '{entrada.as_posix()}' WITH (FORMAT GDAL, DRIVER 'GeoJSONSeq')""")
-        subprocess.run(["docker", "run", "--rm", "-v", f"{Path(tmp).resolve()}:/tiles", imagem,
-                        "tippecanoe", "-o", "/tiles/imoveis.pmtiles", "--force", "-z12",
-                        "--drop-densest-as-needed", "--extend-zooms-if-still-dropping",
-                        "-l", "imoveis", "/tiles/imoveis.geojsonl"], check=True)
+        opcoes = ["-z12", "--drop-densest-as-needed", "--extend-zooms-if-still-dropping", "-l", "imoveis"]
+        if nativo:
+            subprocess.run([nativo, "-o", str(Path(tmp) / "imoveis.pmtiles"), "--force", *opcoes, str(entrada)],
+                           check=True)
+        else:
+            subprocess.run(["docker", "run", "--rm", "-v", f"{Path(tmp).resolve()}:/tiles", imagem,
+                            "tippecanoe", "-o", "/tiles/imoveis.pmtiles", "--force", *opcoes,
+                            "/tiles/imoveis.geojsonl"], check=True)
         destino.write_bytes((Path(tmp) / "imoveis.pmtiles").read_bytes())
 
 

@@ -1,20 +1,24 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Dicionario } from '@/components/Dicionario'
+import { Estatisticas } from '@/components/Estatisticas'
 import { FichaImovel } from '@/components/FichaImovel'
 import { LinhaDoTempo } from '@/components/LinhaDoTempo'
 import { Mapa } from '@/components/Mapa'
 import { PainelFiltros } from '@/components/PainelFiltros'
 import { Resultados } from '@/components/Resultados'
+import { Verificacao } from '@/components/Verificacao'
 import * as dados from '@/lib/dados'
 import { temFiltro, type Filtros } from '@/lib/filtro'
 import { API, dataBR, numeroBR } from '@/lib/status'
 
-type Vista = { nome: 'mapa'; cod?: string } | { nome: 'mudancas' } | { nome: 'dicionario' }
+type Vista = { nome: 'mapa'; cod?: string } | { nome: 'mudancas' } | { nome: 'dicionario' } | { nome: 'estatisticas' } | { nome: 'verificacao' }
 
 function lerHash(): Vista {
   const h = decodeURIComponent(location.hash.replace(/^#\/?/, ''))
   if (h === 'mudancas') return { nome: 'mudancas' }
   if (h === 'dicionario') return { nome: 'dicionario' }
+  if (h === 'estatisticas') return { nome: 'estatisticas' }
+  if (h === 'verificacao') return { nome: 'verificacao' }
   if (h.startsWith('imovel/')) return { nome: 'mapa', cod: h.slice(7) }
   return { nome: 'mapa' }
 }
@@ -122,6 +126,8 @@ export default function App() {
         <nav aria-label="Seções" className="ml-auto flex flex-wrap items-center">
           {link('', 'Mapa', vista.nome === 'mapa')}
           {link('mudancas', 'O que mudou', vista.nome === 'mudancas')}
+          {link('estatisticas', 'Estatísticas', vista.nome === 'estatisticas')}
+          {link('verificacao', 'Verificação', vista.nome === 'verificacao')}
           {link('dicionario', 'Dicionário', vista.nome === 'dicionario')}
           <a href="dados.html" className="inline-flex min-h-9 items-center px-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Arquivos</a>
           <a href={`${API}/docs`} className="inline-flex min-h-9 items-center px-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">API</a>
@@ -132,6 +138,15 @@ export default function App() {
         <p role="alert" className="p-4 text-destructive">Não foi possível abrir os dados: {erro}</p>
       ) : vista.nome === 'mudancas' ? (
         <main className="overflow-y-auto p-4">{pronto && <LinhaDoTempo selecionar={selecionar} />}</main>
+      ) : vista.nome === 'estatisticas' ? (
+        <main className="overflow-y-auto p-4">
+          {pronto && ufAtual && (
+            <Estatisticas uf={ufAtual[0]} fotografia={ufAtual[1].ultima} municipios={opcoes.municipios}
+                          abrirNoMapa={(cod) => { mudarFiltros({ municipio: cod }); irPara('/') }} />
+          )}
+        </main>
+      ) : vista.nome === 'verificacao' ? (
+        <main className="overflow-y-auto p-4">{pronto && <Verificacao selecionar={selecionar} />}</main>
       ) : vista.nome === 'dicionario' ? (
         <main className="overflow-y-auto p-4"><Dicionario /></main>
       ) : (
