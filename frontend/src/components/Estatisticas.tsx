@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { consultar } from '@/lib/dados'
-import { estatisticas, porMunicipio, type Estatisticas as Est, type LinhaMunicipio } from '@/lib/estatisticas'
+import { consultar, temTemas } from '@/lib/dados'
+import { ambiental, estatisticas, porMunicipio, type Ambiental, type Estatisticas as Est, type LinhaMunicipio } from '@/lib/estatisticas'
+import { SOBREPOSICOES, TEMAS, type Filtros } from '@/lib/filtro'
 import { STATUS, dataBR, numeroBR } from '@/lib/status'
 
 const TODOS = '__todos'
@@ -13,12 +14,13 @@ type Props = {
   uf: string
   fotografia: string
   municipios: { cod: number; municipio: string }[]
-  abrirNoMapa: (cod: number) => void
+  abrirNoMapa: (f: Filtros) => void
 }
 
 export function Estatisticas({ uf, fotografia, municipios, abrirNoMapa }: Props) {
   const [mun, setMun] = useState<number>()
   const [est, setEst] = useState<Est | null>(null)
+  const [amb, setAmb] = useState<Ambiental | null>(null)
   const [linhas, setLinhas] = useState<LinhaMunicipio[]>([])
   const nome = municipios.find((m) => m.cod === mun)?.municipio
 
@@ -26,18 +28,21 @@ export function Estatisticas({ uf, fotografia, municipios, abrirNoMapa }: Props)
   useEffect(() => {
     let vivo = true
     estatisticas(consultar, mun).then((e) => vivo && setEst(e))
+    if (temTemas()) ambiental(consultar, mun).then((a) => vivo && setAmb(a))
     return () => { vivo = false }
   }, [mun])
 
   const th = 'text-right'
   const celula = 'py-1 text-right font-mono'
+  const botaoLink = 'py-0 pointer-coarse:py-2.5 text-left text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2'
 
   return (
     <div className="mx-auto grid max-w-4xl gap-5">
       <div className="grid gap-1">
         <h2 className="text-base font-semibold">Estatísticas de {nome ?? uf.toUpperCase()}</h2>
         <p className="text-xs text-muted-foreground">
-          Fotografia de <span className="font-mono">{dataBR(fotografia)}</span>. Mesmos números de{' '}
+          Retrato do cadastro em <span className="font-mono">{dataBR(fotografia)}</span>. Clique num município ou numa
+          área protegida para ver esses imóveis no mapa. Para sistemas, os mesmos números saem em{' '}
           <code className="font-mono">/estatisticas/&#123;município&#125;</code> da API.
         </p>
       </div>
@@ -63,8 +68,8 @@ export function Estatisticas({ uf, fotografia, municipios, abrirNoMapa }: Props)
             {[
               ['Imóveis', numeroBR(est.imoveis)],
               ['Área declarada (ha)', numeroBR(est.areaHa, 2)],
-              ['Com sobreposição', numeroBR(est.comSobreposicao)],
-              ['Geometrias corrigidas', numeroBR(est.corrigidas)],
+              ['Sobrepostos a outro imóvel', numeroBR(est.comSobreposicao)],
+              ['Perímetros com defeito, corrigidos', numeroBR(est.corrigidas)],
             ].map(([r, v]) => (
               <div key={r} className="grid gap-0.5">
                 <dt className="text-xs text-muted-foreground">{r}</dt>
@@ -75,10 +80,10 @@ export function Estatisticas({ uf, fotografia, municipios, abrirNoMapa }: Props)
 
           <div className="grid gap-5 md:grid-cols-2">
             <section aria-labelledby="e-status" className="grid content-start gap-1">
-              <h3 id="e-status" className="text-sm font-semibold">Por status</h3>
+              <h3 id="e-status" className="text-sm font-semibold">Por situação do cadastro</h3>
               <Table className="text-xs">
                 <TableHeader><TableRow>
-                  <TableHead>Status</TableHead><TableHead className={th}>Imóveis</TableHead>
+                  <TableHead>Situação</TableHead><TableHead className={th}>Imóveis</TableHead>
                   <TableHead className={th}>%</TableHead><TableHead className={th}>Área (ha)</TableHead>
                 </TableRow></TableHeader>
                 <TableBody>
@@ -118,6 +123,56 @@ export function Estatisticas({ uf, fotografia, municipios, abrirNoMapa }: Props)
               </Table>
             </section>
           </div>
+
+          {amb && (
+            <div className="grid gap-5 md:grid-cols-2">
+              <section aria-labelledby="e-temas" className="grid content-start gap-1">
+                <h3 id="e-temas" className="text-sm font-semibold">Declarado no CAR</h3>
+                <Table className="text-xs">
+                  <TableHeader><TableRow>
+                    <TableHead>Tema</TableHead><TableHead className={th}>Imóveis</TableHead>
+                    <TableHead className={th}>%</TableHead><TableHead className={th}>Área (ha)</TableHead>
+                  </TableRow></TableHeader>
+                  <TableBody>
+                    {amb.temas.map((t) => (
+                      <TableRow key={t.tema}>
+                        <TableCell className="py-1">{TEMAS[t.tema].nome}</TableCell>
+                        <TableCell className={celula}>{numeroBR(t.imoveis)}</TableCell>
+                        <TableCell className={celula}>{pct(t.imoveis, est.imoveis)}</TableCell>
+                        <TableCell className={celula}>{numeroBR(t.area, 2)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </section>
+              <section aria-labelledby="e-sobre" className="grid content-start gap-1">
+                <h3 id="e-sobre" className="text-sm font-semibold">Imóveis sobre áreas protegidas, segundo o Sicar</h3>
+                <Table className="text-xs">
+                  <TableHeader><TableRow>
+                    <TableHead>Área protegida</TableHead><TableHead className={th}>Imóveis</TableHead>
+                    <TableHead className={th}>%</TableHead>
+                  </TableRow></TableHeader>
+                  <TableBody>
+                    {amb.sobre.map((s) => (
+                      <TableRow key={s.sobreposicao}>
+                        <TableCell className="py-1">
+                          {s.imoveis === 0 ? SOBREPOSICOES[s.sobreposicao] : (
+                            <button type="button" className={botaoLink}
+                                    onClick={() => abrirNoMapa({ municipio: mun, sobreposicao: s.sobreposicao })}
+                                    title={`Ver no mapa os imóveis sobre: ${SOBREPOSICOES[s.sobreposicao]}`}>
+                              {SOBREPOSICOES[s.sobreposicao]}
+                            </button>
+                          )}
+                        </TableCell>
+                        <TableCell className={celula}>{numeroBR(s.imoveis)}</TableCell>
+                        <TableCell className={celula}>{pct(s.imoveis, est.imoveis)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </section>
+            </div>
+          )}
         </>
       )}
 
@@ -128,14 +183,14 @@ export function Estatisticas({ uf, fotografia, municipios, abrirNoMapa }: Props)
             <TableHeader><TableRow>
               <TableHead>Município</TableHead><TableHead className={th}>Imóveis</TableHead>
               <TableHead className={th}>Área (ha)</TableHead><TableHead className={th}>% ativos</TableHead>
-              <TableHead className={th}>Com sobreposição</TableHead>
+              <TableHead className={th}>Sobrepostos a outro imóvel</TableHead>
             </TableRow></TableHeader>
             <TableBody>
               {linhas.map((m) => (
                 <TableRow key={m.cod}>
                   <TableCell className="py-1">
-                    <button type="button" onClick={() => abrirNoMapa(m.cod)} title={`Ver ${m.municipio} no mapa`}
-                            className="py-0 pointer-coarse:py-2.5 text-left text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
+                    <button type="button" onClick={() => abrirNoMapa({ municipio: m.cod })} title={`Ver ${m.municipio} no mapa`}
+                            className={botaoLink}>
                       {m.municipio}
                     </button>
                   </TableCell>

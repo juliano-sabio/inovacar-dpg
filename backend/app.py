@@ -20,8 +20,12 @@ from starlette.background import BackgroundTask
 
 from dados import PAGES, Dados
 
+TEMAS = {"reserva_legal": "area_reserva_legal_ha", "app": "area_app_ha",
+         "vegetacao_nativa": "area_vegetacao_nativa_ha", "area_consolidada": "area_consolidada_ha"}
+SOBREPOSICOES = ("area_indigena", "unidade_conservacao", "quilombo", "area_embargada", "terras_da_uniao")
 COLUNAS = ("id_feicao, cod_imovel, status_imovel, dat_criacao, area, condicao, uf, municipio, "
-           "cod_municipio_ibge, m_fiscal, tipo_imovel, geometria_corrigida")
+           "cod_municipio_ibge, m_fiscal, tipo_imovel, geometria_corrigida, " + ", ".join(TEMAS.values()) +
+           ", situacao_analise, bioma, modulos_rurais, " + ", ".join(f"sobreposicao_{s}" for s in SOBREPOSICOES))
 LIMITE_EXPORTACAO = 50_000
 FORMATOS = {  # tipo de mídia, opções do COPY, leva geometria
     "csv": ("text/csv", "FORMAT CSV, HEADER", False),
@@ -56,8 +60,12 @@ def linhas(cur, sql, params=()):
     return [dict(zip(nomes, linha)) for linha in r.fetchall()]
 
 
-def filtro(uf, municipio, status, condicao, mudou_desde, area_min, area_max):
+def filtro(uf, municipio, status, condicao, mudou_desde, area_min, area_max, tema=None, sobreposicao=None):
     onde, params = [], []
+    if tema is not None:            # valores vêm de Literal: seguros para entrar no SQL
+        onde.append(f"{TEMAS[tema]} > 0")
+    if sobreposicao is not None:
+        onde.append(f"sobreposicao_{sobreposicao} > 0")
     for cond, valor in (("uf = ?", uf.upper() if uf else None), ("cod_municipio_ibge = ?", municipio),
                         ("status_imovel = ?", status), ("condicao = ?", condicao),
                         ("area >= ?", area_min), ("area <= ?", area_max)):
@@ -135,12 +143,16 @@ def criar_app(base=None, intervalo=3600):
     def listar(uf: str | None = None, municipio: int | None = None, status: str | None = None,
                condicao: str | None = None, mudou_desde: date | None = None,
                area_min: float | None = None, area_max: float | None = None,
+               tema: Literal[tuple(TEMAS)] | None = None,
+               sobreposicao: Literal[SOBREPOSICOES] | None = None,
                limite: int = Query(100, ge=1, le=1000), pagina: int = Query(1, ge=1),
                formato: Literal["json", "csv", "geojson", "parquet"] = "json"):
         """Imóveis filtrados, em ordem de cod_imovel. `municipio` é o código IBGE.
+        `tema`: só quem declarou o tema ambiental. `sobreposicao`: só quem o Sicar aponta sobre terra
+        indígena, unidade de conservação, quilombo, área embargada ou terras da União.
         Com formato=csv|geojson|parquet devolve o recorte inteiro como arquivo (até 50 mil)."""
         cur = dados.cursor()
-        onde, params = filtro(uf, municipio, status, condicao, mudou_desde, area_min, area_max)
+        onde, params = filtro(uf, municipio, status, condicao, mudou_desde, area_min, area_max, tema, sobreposicao)
         if formato != "json":
             return exportar(cur, onde, params, formato, f"imoveis_{municipio}" if municipio else "imoveis")
         total = cur.execute(f"SELECT count(*) FROM imoveis{onde}", params).fetchone()[0]
@@ -151,20 +163,23 @@ def criar_app(base=None, intervalo=3600):
     @app.post("/verificacao")
     def verificar(lote: Lote):
         """Conformidade em lote (ex.: crédito rural): um resultado por código, na ordem de entrada."""
+        # Filtra pelos códigos pedidos antes de agregar: agregar a base inteira custava 800 ms por chamada
+        # com 0,1 CPU em RR (benchmark de 11/12/2026).
         return envelope(resultados=linhas(dados.cursor(), """
-            WITH ultima AS (
+            WITH q AS (FROM unnest(?::VARCHAR[]) WITH ORDINALITY q(cod, pos)),
+            ultima AS (
                 SELECT cod_imovel, {'data_para': data_para,
                                     'campos': list({'campo': campo, 'valor_de': valor_de, 'valor_para': valor_para}
                                                    ORDER BY campo)} AS ultima_mudanca
-                FROM mudancas GROUP BY cod_imovel, data_para
+                FROM mudancas SEMI JOIN q ON q.cod = mudancas.cod_imovel GROUP BY cod_imovel, data_para
                 QUALIFY row_number() OVER (PARTITION BY cod_imovel ORDER BY data_para DESC) = 1),
             sob AS (
-                SELECT cod, list({'cod_imovel': outro, 'area_ha': area_ha} ORDER BY area_ha DESC) AS sobreposicoes
-                FROM sob_lado GROUP BY cod)
+                SELECT s.cod, list({'cod_imovel': s.outro, 'area_ha': s.area_ha} ORDER BY s.area_ha DESC) AS sobreposicoes
+                FROM sob_lado s SEMI JOIN q ON q.cod = s.cod GROUP BY s.cod)
             SELECT q.cod AS cod_imovel, i.cod_imovel IS NOT NULL AS encontrado,
                    i.status_imovel, i.condicao, i.area, i.uf, i.municipio, i.cod_municipio_ibge,
                    coalesce(sob.sobreposicoes, []) AS sobreposicoes, ultima.ultima_mudanca
-            FROM unnest(?::VARCHAR[]) WITH ORDINALITY q(cod, pos)
+            FROM q
             LEFT JOIN imoveis i ON i.cod_imovel = q.cod
             LEFT JOIN sob ON sob.cod = q.cod
             LEFT JOIN ultima ON ultima.cod_imovel = q.cod
@@ -187,6 +202,12 @@ def criar_app(base=None, intervalo=3600):
         return envelope(
             cod_municipio_ibge=cod_municipio_ibge, municipio=nome, uf=uf, imoveis=n, area_total_ha=round(area, 4),
             por_status=por("status_imovel"), por_condicao=por("condicao"), por_tipo=por("tipo_imovel"),
+            area_por_tema_ha=dict(zip(TEMAS, (round(v or 0, 4) for v in cur.execute(
+                f"SELECT {', '.join(f'sum({c})' for c in TEMAS.values())} FROM imoveis "
+                f"WHERE cod_municipio_ibge = ?", p).fetchone()))),
+            imoveis_sobre=dict(zip(SOBREPOSICOES, cur.execute(
+                f"SELECT {', '.join(f'count(*) FILTER (sobreposicao_{s} > 0)' for s in SOBREPOSICOES)} "
+                f"FROM imoveis WHERE cod_municipio_ibge = ?", p).fetchone())),
             com_sobreposicao=cur.execute("SELECT count(*) FROM imoveis i WHERE cod_municipio_ibge = ? AND "
                                          "EXISTS (SELECT 1 FROM sob_lado s WHERE s.cod = i.cod_imovel)",
                                          p).fetchone()[0],

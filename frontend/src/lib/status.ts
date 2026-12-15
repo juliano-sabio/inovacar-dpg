@@ -8,6 +8,14 @@ export const CORES_STATUS: Record<string, { claro: string; escuro: string }> = {
   CA: { claro: '#57534e', escuro: '#a8a29e' },
 }
 
+// temas no mapa: as cores --serie-1, -7, -3 e -5 do index.css, longe das cores de status
+export const CORES_TEMA: Record<string, { claro: string; escuro: string }> = {
+  app: { claro: '#257de0', escuro: '#338ced' },
+  reserva_legal: { claro: '#6a4ce2', escuro: '#9887ef' },
+  vegetacao_nativa: { claro: '#00b894', escuro: '#00a888' },
+  area_consolidada: { claro: '#ee7fac', escuro: '#e24d8b' },
+}
+
 export const API = 'https://inovacar-api.onrender.com'
 
 export const dataBR = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00:00`).toLocaleDateString('pt-BR')

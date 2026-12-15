@@ -15,7 +15,7 @@ permissions:
 jobs:
   coletar:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 330
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -24,11 +24,16 @@ jobs:
       - run: pip install -r data-pipeline/requirements.txt
       - name: Coletar
         run: python data-pipeline/coletar.py --uf "${{ inputs.uf || 'rr' }}" --saida coletas
+      # Camadas temáticas: ~1 h em RR (medido em 10/12/2026). Se falharem, a fotografia dos imóveis sai assim mesmo.
+      - name: Coletar temas
+        continue-on-error: true
+        timeout-minutes: 300
+        run: python data-pipeline/coletar.py --uf "${{ inputs.uf || 'rr' }}" --temas --saida coletas
       - name: Publicar Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           f=$(ls coletas/fotografia_*.parquet)
           tag=$(basename "$f" .parquet | tr '_' '-')
-          gh release create "$tag" "$f" --title "$tag" \
-            --notes "Fotografia do WFS público do Sicar (sicar_imoveis). Coletada pelo workflow ${{ github.run_id }}."
+          gh release create "$tag" coletas/*.parquet --title "$tag" \
+            --notes "Fotografia do WFS público do Sicar (sicar_imoveis) e, quando houver, camadas temáticas e cadastro da consulta pública. Coletada pelo workflow ${{ github.run_id }}."

@@ -3,12 +3,16 @@ import mvpWasm from '@duckdb/duckdb-wasm/dist/duckdb-mvp.wasm?url'
 import mvpWorker from '@duckdb/duckdb-wasm/dist/duckdb-browser-mvp.worker.js?url'
 import ehWasm from '@duckdb/duckdb-wasm/dist/duckdb-eh.wasm?url'
 import ehWorker from '@duckdb/duckdb-wasm/dist/duckdb-browser-eh.worker.js?url'
-import { montarFiltro, type Filtros } from './filtro'
+import { montarFiltro, SOBREPOSICOES, TEMAS, type Filtros } from './filtro'
 
 export type Linha = Record<string, unknown>
 export type Manifesto = {
   gerado_em: string
-  ufs: Record<string, { ultima: string; imoveis: number; fotografias: { data: string }[] }>
+  ufs: Record<string, {
+    ultima: string; imoveis: number; fotografias: { data: string }[]
+    /** coleta temática usada (RL, APP, vegetação nativa, consolidada); ausente nos pacotes antigos */
+    temas?: { data: string; imoveis: number } | null
+  }>
   arquivos: Record<string, { bytes: number; sha256: string }>
 }
 export type Bbox = { xmin: number; ymin: number; xmax: number; ymax: number }
@@ -56,10 +60,9 @@ async function abrirDados() {
   await db.open({ filesystem: { forceFullHTTPReads: false, allowFullHTTPReads: true, reliableHeadRequests: false } })
   con = await db.connect()
   manifesto = await (await fetch(url('manifesto.json'), { cache: 'no-cache' })).json()
+  // tudo menos a geometria, que fica no Parquet remoto; inclui as colunas temáticas quando existem
   await con.query(`CREATE TABLE imoveis AS
-    SELECT cod_imovel, status_imovel, condicao, area, uf, municipio, cod_municipio_ibge, tipo_imovel,
-           m_fiscal, dat_criacao, geometria_corrigida, bbox
-    FROM read_parquet(${arquivos('imoveis')})`)
+    SELECT * EXCLUDE (id_feicao, geometry) FROM read_parquet(${arquivos('imoveis')}, union_by_name = true)`)
   await con.query(`CREATE TABLE sobreposicoes AS FROM read_parquet(${arquivos('sobreposicoes')})`)
   await con.query(`CREATE TABLE mudancas AS FROM read_parquet(${arquivos('mudancas')})`)
 }
@@ -119,6 +122,40 @@ export async function geometria(cod: string, uf: string, bbox: Bbox): Promise<Ge
   return l ? JSON.parse(l.g as string) : null
 }
 
+/** Imóveis cujo perímetro contém o ponto, menores primeiro (o CAR mais específico do lugar).
+ *  O filtro pelo bbox faz o navegador baixar só os trechos do Parquet que podem conter o ponto. */
+export async function noPonto(lon: number, lat: number) {
+  await carregarEspacial()
+  return consultar(
+    `SELECT cod_imovel FROM read_parquet(${arquivos('imoveis')}, union_by_name = true)
+     WHERE bbox.xmin <= ? AND bbox.xmax >= ? AND bbox.ymin <= ? AND bbox.ymax >= ?
+       AND ST_Contains(geometry, ST_Point(?, ?))
+     GROUP BY cod_imovel ORDER BY min(area)`, [lon, lon, lat, lat, lon, lat])
+    .then((l) => l.map((x) => x.cod_imovel as string))
+}
+
+/** Busca por texto: pedaço do código do imóvel ou nome do município (sem acento, sem caixa). */
+export async function buscarTexto(q: string, limite = 20) {
+  const termo = q.replace(/\s+/g, ' ').trim()
+  const municipios = await consultar(
+    `SELECT DISTINCT cod_municipio_ibge::INTEGER AS cod, municipio FROM imoveis
+     WHERE strip_accents(lower(municipio)) LIKE '%' || strip_accents(lower(?)) || '%' ORDER BY municipio LIMIT 5`, [termo])
+  const imoveis = await consultar(
+    `SELECT cod_imovel, municipio, area FROM imoveis WHERE cod_imovel ILIKE '%' || ? || '%'
+     ORDER BY cod_imovel LIMIT ${limite + 1}`, [termo.replace(/\s/g, '')])
+  return {
+    municipios: municipios as { cod: number; municipio: string }[],
+    imoveis: imoveis.slice(0, limite) as { cod_imovel: string; municipio: string; area: number }[],
+    mais: imoveis.length > limite,
+  }
+}
+
+export async function caixaMunicipio(cod: number): Promise<[number, number, number, number]> {
+  const [l] = await consultar(`SELECT min(bbox.xmin) AS a, min(bbox.ymin) AS b, max(bbox.xmax) AS c,
+                                      max(bbox.ymax) AS d FROM imoveis WHERE cod_municipio_ibge = ?`, [cod])
+  return [l.a, l.b, l.c, l.d] as [number, number, number, number]
+}
+
 export const mudancasPorData = () =>
   consultar(`SELECT data_para::VARCHAR AS data, campo, count(*)::INTEGER AS n FROM mudancas
              GROUP BY ALL ORDER BY data, campo`)
@@ -128,6 +165,14 @@ export const ultimasMudancas = (limite = 100) =>
              ORDER BY data_para DESC, cod_imovel, campo LIMIT ${limite}`)
 
 export type Formato = 'csv' | 'geojson' | 'parquet'
+
+/** Há coleta temática no pacote publicado? */
+export const temTemas = () => Boolean(manifesto && Object.values(manifesto.ufs).some((u) => u.temas))
+
+const COLUNAS_TEMATICAS = [
+  ...Object.values(TEMAS).map((t) => t.coluna), 'situacao_analise',
+  ...Object.keys(SOBREPOSICOES).map((s) => `sobreposicao_${s}`),
+].map((c) => `, '${c}', r.${c}`).join('')
 
 /** Exporta o recorte filtrado como arquivo, gerado no próprio navegador. */
 export async function exportar(f: Filtros, formato: Formato): Promise<Blob> {
@@ -154,7 +199,7 @@ export async function exportar(f: Filtros, formato: Formato): Promise<Blob> {
         'properties', json_object('cod_imovel', r.cod_imovel, 'status_imovel', r.status_imovel,
           'condicao', r.condicao, 'area', r.area, 'uf', r.uf, 'municipio', r.municipio,
           'cod_municipio_ibge', r.cod_municipio_ibge, 'tipo_imovel', r.tipo_imovel, 'm_fiscal', r.m_fiscal,
-          'dat_criacao', r.dat_criacao, 'geometria_corrigida', r.geometria_corrigida), 'geometry', ST_AsGeoJSON(r.geometry)::JSON)), '[]'::JSON))::VARCHAR AS fc
+          'dat_criacao', r.dat_criacao, 'geometria_corrigida', r.geometria_corrigida${COLUNAS_TEMATICAS}), 'geometry', ST_AsGeoJSON(r.geometry)::JSON)), '[]'::JSON))::VARCHAR AS fc
     FROM recorte_geo r`)
   return new Blob([fc as string], { type: 'application/geo+json' })
 }

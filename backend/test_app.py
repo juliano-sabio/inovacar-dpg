@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 RAIZ = Path(__file__).parent.parent
 sys.path.insert(0, str(RAIZ / "data-pipeline"))
 import build  # noqa: E402
+from test_build import tematico_falso  # noqa: E402
 from app import criar_app  # noqa: E402
 from dados import Dados  # noqa: E402
 
@@ -17,7 +18,8 @@ AMOSTRA = RAIZ / "sample-data" / "fotografia_rr_2026-12-08.parquet"
 
 @pytest.fixture(scope="module")
 def pacote(tmp_path_factory):
-    """Pacote da amostra real com duas fotografias: na segunda, um imóvel AT passa a SU."""
+    """Pacote da amostra real com duas fotografias: na segunda, um imóvel AT passa a SU.
+    Esse imóvel também tem a coleta temática falsa: 150 ha de APP, 100 de RL, sobre terra indígena."""
     tmp = tmp_path_factory.mktemp("api")
     coletas = tmp / "coletas"
     coletas.mkdir()
@@ -27,6 +29,7 @@ def pacote(tmp_path_factory):
     con.execute(f"""COPY (SELECT * REPLACE (CASE WHEN cod_imovel = '{alvo}' THEN 'SU' ELSE status_imovel END
                                             AS status_imovel) FROM '{AMOSTRA.as_posix()}')
         TO '{(coletas / "fotografia_rr_2026-12-15.parquet").as_posix()}' (FORMAT PARQUET)""")
+    tematico_falso(con, coletas, alvo)
     build.build(coletas, tmp / "publico")
     return tmp / "publico", alvo
 
@@ -168,3 +171,23 @@ def test_openapi_documenta_todos_os_caminhos(api):
         "/saude", "/imoveis", "/imoveis/{cod_imovel}", "/verificacao", "/estatisticas/{cod_municipio_ibge}",
         "/mudancas"}
     assert api.get("/docs").status_code == 200
+
+
+def test_temas_e_sobreposicoes_do_sicar(api, pacote):
+    alvo = pacote[1]
+    for params in ({"tema": "app"}, {"tema": "reserva_legal"}, {"sobreposicao": "area_indigena"},
+                   {"sobreposicao": "area_embargada"}):
+        assert [i["cod_imovel"] for i in api.get("/imoveis", params=params).json()["imoveis"]] == [alvo]
+    assert api.get("/imoveis", params={"tema": "vegetacao_nativa"}).json()["total"] == 0
+    assert api.get("/imoveis", params={"sobreposicao": "qualquer"}).status_code == 422
+
+    reg = api.get(f"/imoveis/{alvo}").json()["registros"][0]
+    assert reg["area_app_ha"] == pytest.approx(150, rel=0.01)
+    assert (reg["situacao_analise"], reg["sobreposicao_area_indigena"]) == ("Em análise", 12.5)
+
+    mun = reg["cod_municipio_ibge"]
+    e = api.get(f"/estatisticas/{mun}").json()
+    assert e["area_por_tema_ha"]["app"] == pytest.approx(150, rel=0.01)
+    assert e["area_por_tema_ha"]["vegetacao_nativa"] == 0
+    assert e["imoveis_sobre"] == {"area_indigena": 1, "unidade_conservacao": 0, "quilombo": 0,
+                                  "area_embargada": 1, "terras_da_uniao": 0}

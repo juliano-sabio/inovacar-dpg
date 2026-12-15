@@ -23,7 +23,12 @@ def test_imoveis_corrige_ordena_e_declara_bbox(con, tmp_path):
     colunas = [c[0] for c in con.execute(f"DESCRIBE SELECT * FROM '{f}'").fetchall()]
     assert colunas == ["id_feicao", "cod_imovel", "status_imovel", "dat_criacao", "area", "condicao", "uf",
                        "municipio", "cod_municipio_ibge", "m_fiscal", "tipo_imovel", "geometry",
-                       "geometria_corrigida", "bbox"]
+                       "geometria_corrigida", "area_reserva_legal_ha", "area_app_ha", "area_vegetacao_nativa_ha",
+                       "area_consolidada_ha", "situacao_analise", "bioma", "modulos_rurais",
+                       "sobreposicao_area_indigena", "sobreposicao_unidade_conservacao", "sobreposicao_quilombo",
+                       "sobreposicao_area_embargada", "sobreposicao_terras_da_uniao", "bbox"]
+    # sem coleta temática as colunas existem, vazias
+    assert con.execute(f"SELECT count(area_app_ha) FROM '{f}'").fetchone()[0] == 0
 
     geo = json.loads(dict(con.execute(
         f"SELECT decode(key), decode(value) FROM parquet_kv_metadata('{f}')").fetchall())["geo"])
@@ -42,6 +47,45 @@ def test_imoveis_corrige_ordena_e_declara_bbox(con, tmp_path):
                    lag(ST_Centroid(geometry)) OVER (ORDER BY file_row_number) AS ant
             FROM read_parquet('{arquivo}', file_row_number = true))""").fetchone()[0]
     assert salto(f) < salto(AMOSTRA.as_posix()) / 2
+
+
+def tematico_falso(con, pasta, cod, data="2026-12-10"):
+    """APP em dois quadrados de 1 km que se sobrepõem pela metade (área unida = 150 ha) e RL de 100 ha."""
+    base = "ST_Point(5000000, 10000000)"   # ponto de referência no Polyconic, perto de RR
+    def q(x):
+        return (f"ST_Transform(ST_Translate(ST_GeomFromText('POLYGON((0 0, 1000 0, 1000 1000, 0 1000, 0 0))'), "
+                f"ST_X({base}) + {x}, ST_Y({base})), 'EPSG:5880', 'OGC:CRS84')")
+    temas, cadastro = pasta / f"temas_rr_{data}.parquet", pasta / f"cadastro_rr_{data}.parquet"
+    con.execute(f"""COPY (SELECT * FROM (VALUES
+        ('a.1', 'app', 'app_rio_ate_10', '{cod}', {q(0)}),
+        ('a.2', 'app', 'app_nascente_olho_dagua', '{cod}', {q(500)}),
+        ('r.1', 'reserva_legal', 'arl_proposta', '{cod}', {q(5000)})
+        ) t(id_feicao, tema, camada, cod_imovel, geometry)) TO '{temas.as_posix()}' (FORMAT PARQUET)""")
+    con.execute(f"""COPY (SELECT '{cod}' AS cod_imovel, 'IRU' AS tipo_imovel, '1' AS bioma,
+        'Em análise' AS situacao_analise, 2.0 AS modulos_rurais, 12.5 AS sobreposicao_area_indigena,
+        0.0 AS sobreposicao_unidade_conservacao, 0.0 AS sobreposicao_quilombo,
+        3.0 AS sobreposicao_area_embargada, 0.0 AS sobreposicao_terras_da_uniao)
+        TO '{cadastro.as_posix()}' (FORMAT PARQUET)""")
+
+
+def test_ambiental_une_temas_e_junta_cadastro(con, tmp_path):
+    cod = con.execute(f"SELECT min(cod_imovel) FROM '{AMOSTRA.as_posix()}'").fetchone()[0]
+    tematico_falso(con, tmp_path, cod)
+    tematico_falso(con, tmp_path, "RR-velho", data="2026-12-01")
+    (tmp_path / "temas_rr_2026-12-17.parquet").write_bytes(b"")        # sem o cadastro: incompleta
+    data, tem = build.tematicos(tmp_path, "rr")
+    assert data == "2026-12-10"
+
+    assert build.ambiental(con, tem, tmp_path / "temas.parquet") == 1
+    build.imoveis(con, AMOSTRA, tmp_path / "imoveis.parquet")
+    app, rl, veg, situacao, indigena, embargo = con.execute(f"""SELECT area_app_ha, area_reserva_legal_ha,
+        area_vegetacao_nativa_ha, situacao_analise, sobreposicao_area_indigena, sobreposicao_area_embargada
+        FROM '{(tmp_path / "imoveis.parquet").as_posix()}' WHERE cod_imovel = '{cod}'""").fetchone()
+    assert app == pytest.approx(150, rel=0.01)       # 100 + 100 - 50 em comum: unidas antes de medir
+    assert rl == pytest.approx(100, rel=0.01)
+    assert veg is None
+    assert (situacao, indigena, embargo) == ("Em análise", 12.5, 3.0)
+    assert con.execute(f"SELECT count(*) FROM '{(tmp_path / 'temas.parquet').as_posix()}'").fetchone()[0] == 2
 
 
 def test_sobreposicoes_tem_area_e_ignora_quem_so_encosta(con, tmp_path):
@@ -161,3 +205,13 @@ def test_pmtiles(con, tmp_path):
     destino = tmp_path / "imoveis.pmtiles"
     build.pmtiles(con, destino)
     assert destino.read_bytes()[:7] == b"PMTiles"
+    assert camadas_pmtiles(destino) == ["imoveis"]      # é o source-layer que o portal pede
+
+
+def camadas_pmtiles(arquivo):
+    """Nomes das camadas no metadado do PMTiles v3 (offset e tamanho no cabeçalho, gzip)."""
+    import gzip
+    b = arquivo.read_bytes()
+    ini, n = int.from_bytes(b[24:32], "little"), int.from_bytes(b[32:40], "little")
+    meta = b[ini:ini + n]
+    return [c["id"] for c in json.loads(gzip.decompress(meta) if b[97] == 2 else meta)["vector_layers"]]

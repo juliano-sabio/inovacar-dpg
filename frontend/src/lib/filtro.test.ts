@@ -20,6 +20,11 @@ beforeAll(async () => {
   await db.instantiate()
   con = db.connect()
   con.query(`CREATE TABLE imoveis AS SELECT * EXCLUDE geometry FROM '${AMOSTRA}'`)
+  // colunas da coleta temática: os dois primeiros códigos têm APP; o primeiro está sobre terra indígena
+  con.query(`CREATE OR REPLACE TABLE imoveis AS SELECT *,
+               CASE WHEN row_number() OVER (ORDER BY cod_imovel) <= 2 THEN 10.0 END AS area_app_ha,
+               CASE WHEN row_number() OVER (ORDER BY cod_imovel) = 1 THEN 5.0 ELSE 0 END AS sobreposicao_area_indigena
+             FROM imoveis`)
   // três imóveis mudaram em 15/12
   con.query(`CREATE TABLE mudancas AS SELECT cod_imovel, DATE '2026-12-15' AS data_para
              FROM imoveis ORDER BY cod_imovel LIMIT 3`)
@@ -40,3 +45,10 @@ it('mudou desde', () => {
   expect(contar({ mudouDesde: '2026-12-16' })).toBe(0)
 })
 it('campo vazio não filtra', () => expect(contar({ status: '', areaMin: Number.NaN })).toBe(210))
+it('tema declarado e sobreposição do Sicar', () => {
+  expect(contar({ tema: 'app' })).toBe(2)
+  expect(contar({ sobreposicao: 'area_indigena' })).toBe(1)
+  expect(contar({ tema: 'app', sobreposicao: 'area_indigena' })).toBe(1)
+  // valor fora da lista não vira SQL
+  expect(montarFiltro({ tema: 'x; DROP TABLE imoveis' as never }).onde).toBe('')
+})

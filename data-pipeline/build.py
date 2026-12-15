@@ -4,7 +4,10 @@
                                       (covering GeoParquet 1.1), zstd
   <saida>/<uf>/sobreposicoes.parquet  pares de imóveis com área em comum > 0
   <saida>/<uf>/mudancas.parquet       diferenças entre fotografias consecutivas
+  <saida>/<uf>/temas.parquet          RL, APP, vegetação nativa e área consolidada, um polígono por
+                                      imóvel e tema (só se houver temas_<uf>_<data>.parquet)
   <saida>/<uf>/imoveis.pmtiles        só com --tiles (Docker + tippecanoe)
+  <saida>/<uf>/temas.pmtiles          idem, uma camada por tema
   <saida>/dicionario.json
   <saida>/manifesto.json
   <saida>/dados.html                  o que foi publicado e como consultar (o portal ocupa index.html)
@@ -41,14 +44,55 @@ def conectar():
     return con
 
 
+TEMAS = ("reserva_legal", "app", "vegetacao_nativa", "area_consolidada")
+COLUNA_AREA = {t: f"area_{t.removeprefix('area_')}_ha" for t in TEMAS}
+SOBREPOSICOES = ("area_indigena", "unidade_conservacao", "quilombo", "area_embargada", "terras_da_uniao")
+
+
+def ambiental(con, tematico=None, destino=None):
+    """Tabela `ambiental`: uma linha por imóvel com a área de cada tema e os atributos do cadastro.
+    tematico = {"temas": parquet, "cadastro": parquet} da coleta temática, ou None (colunas ficam nulas).
+    Grava em `destino` os polígonos unidos por imóvel e tema. Devolve o número de imóveis com tema."""
+    areas = ", ".join(f"sum(area_ha) FILTER (tema = '{t}') AS {c}" for t, c in COLUNA_AREA.items())
+    sob = ", ".join(f"max(sobreposicao_{s}) AS sobreposicao_{s}" for s in SOBREPOSICOES)
+    if not tematico:
+        con.execute(f"""CREATE OR REPLACE TABLE ambiental AS SELECT NULL::VARCHAR AS cod_imovel,
+            {", ".join(f"NULL::DOUBLE AS {c}" for c in COLUNA_AREA.values())}, NULL::VARCHAR AS situacao_analise,
+            NULL::VARCHAR AS bioma, NULL::DOUBLE AS modulos_rurais,
+            {", ".join(f"NULL::DOUBLE AS sobreposicao_{s}" for s in SOBREPOSICOES)} LIMIT 0""")
+        return 0
+    # As camadas de um tema se sobrepõem (APP de rio e de nascente, por exemplo): unir antes de medir.
+    con.execute(f"""CREATE OR REPLACE TABLE tema AS
+        SELECT cod_imovel, tema,
+               ST_CollectionExtract(ST_MakeValid(ST_Union_Agg(
+                   -- 39 polígonos de RR (10/12/2026) derrubam o ST_MakeValid; ST_Buffer(g, 0) os corrige
+                   ST_CollectionExtract(coalesce(TRY(ST_MakeValid(geometry)), ST_Buffer(geometry, 0)), 3))), 3)
+               AS geometry
+        FROM '{tematico["temas"].as_posix()}' WHERE geometry IS NOT NULL GROUP BY ALL""")
+    con.execute(f"""CREATE OR REPLACE TABLE ambiental AS
+        WITH a AS (SELECT cod_imovel, {areas}
+                   FROM (SELECT cod_imovel, tema, {AREA_HA.format(g='geometry')} AS area_ha FROM tema)
+                   GROUP BY cod_imovel),
+             c AS (SELECT cod_imovel, any_value(situacao_analise) AS situacao_analise,
+                          any_value(bioma) AS bioma, max(modulos_rurais) AS modulos_rurais, {sob}
+                   FROM '{tematico["cadastro"].as_posix()}' GROUP BY cod_imovel)
+        SELECT * FROM a FULL JOIN c USING (cod_imovel)""")
+    con.execute(f"""COPY (SELECT * FROM tema ORDER BY tema, cod_imovel)
+        TO '{destino.as_posix()}' (FORMAT PARQUET, COMPRESSION ZSTD)""")
+    return con.execute("SELECT count(DISTINCT cod_imovel) FROM tema").fetchone()[0]
+
+
 def imoveis(con, fotografia, destino):
-    """Carrega a fotografia na tabela `imovel` e grava pronta para leitura remota.
-    Devolve quantas geometrias inválidas foram corrigidas."""
+    """Carrega a fotografia na tabela `imovel`, junta a tabela `ambiental` e grava pronta para
+    leitura remota. Devolve quantas geometrias inválidas foram corrigidas."""
+    if not con.execute("SELECT count(*) FROM duckdb_tables() WHERE table_name = 'ambiental'").fetchone()[0]:
+        ambiental(con)
     con.execute(f"""CREATE OR REPLACE TABLE imovel AS
-        SELECT * EXCLUDE geometry,
-               ST_CollectionExtract(ST_MakeValid(geometry), 3) AS geometry,
-               coalesce(NOT ST_IsValid(geometry), false) AS geometria_corrigida
-        FROM '{fotografia.as_posix()}'""")
+        SELECT f.* EXCLUDE geometry,
+               ST_CollectionExtract(ST_MakeValid(f.geometry), 3) AS geometry,
+               coalesce(NOT ST_IsValid(f.geometry), false) AS geometria_corrigida,
+               a.* EXCLUDE cod_imovel
+        FROM '{fotografia.as_posix()}' f LEFT JOIN ambiental a USING (cod_imovel)""")
     con.execute(f"""COPY (
         SELECT *, {{'xmin': ST_XMin(geometry), 'ymin': ST_YMin(geometry),
                     'xmax': ST_XMax(geometry), 'ymax': ST_YMax(geometry)}} AS bbox
@@ -126,6 +170,17 @@ def mudancas(con, fotos, destino):
 
 
 NOME = re.compile(r"fotografia_([a-z]{2})_(\d{4}-\d{2}-\d{2})\.parquet$")
+NOME_TEMATICO = re.compile(r"(temas|cadastro)_([a-z]{2})_(\d{4}-\d{2}-\d{2})\.parquet$")
+
+
+def tematicos(pasta, uf):
+    """A coleta temática mais recente da UF com os dois arquivos: (data, {"temas", "cadastro"}) ou None."""
+    por_data = {}
+    for p in pasta.glob(f"*_{uf}_*.parquet"):
+        if (m := NOME_TEMATICO.search(p.name)) and m[2] == uf:
+            por_data.setdefault(m[3], {})[m[1]] = p
+    completas = sorted(d for d, v in por_data.items() if len(v) == 2)
+    return (completas[-1], por_data[completas[-1]]) if completas else None
 
 
 def fotografias(pasta):
@@ -166,7 +221,24 @@ def medir(con):
 
 
 def pmtiles(con, destino):
-    """Tiles da tabela `imovel` via tippecanoe: o instalado, se houver (docker-compose), senão em container."""
+    """Tiles da tabela `imovel`."""
+    tippecanoe(con, {"imoveis": """
+        SELECT i.cod_imovel, i.status_imovel, i.condicao, i.area,
+               coalesce(n.n, 0) AS n_sobreposicoes, i.geometry
+        FROM imovel i LEFT JOIN (
+            SELECT cod, count(*) AS n FROM (SELECT cod_imovel_a AS cod FROM sobreposicao
+                                            UNION ALL SELECT cod_imovel_b FROM sobreposicao)
+            GROUP BY cod) n ON n.cod = i.cod_imovel"""}, destino)
+
+
+def pmtiles_temas(con, destino):
+    """Tiles da tabela `tema`, uma camada por tema."""
+    tippecanoe(con, {t: f"SELECT cod_imovel, geometry FROM tema WHERE tema = '{t}'" for t in TEMAS}, destino)
+
+
+def tippecanoe(con, camadas, destino):
+    """{camada: SELECT com geometry} -> PMTiles via tippecanoe: o instalado, se houver (docker-compose),
+    senão em container."""
     nativo = shutil.which("tippecanoe")
     if not nativo:
         imagem = "inovacar-tippecanoe"
@@ -174,24 +246,18 @@ def pmtiles(con, destino):
         subprocess.run(["docker", "build", "-q", "-t", imagem, "-f",
                         str(pasta_dockerfile / "tippecanoe.Dockerfile"), str(pasta_dockerfile)], check=True)
     with tempfile.TemporaryDirectory() as tmp:
-        entrada = Path(tmp) / "imoveis.geojsonl"
-        con.execute(f"""COPY (
-            SELECT i.cod_imovel, i.status_imovel, i.condicao, i.area,
-                   coalesce(n.n, 0) AS n_sobreposicoes, i.geometry
-            FROM imovel i LEFT JOIN (
-                SELECT cod, count(*) AS n FROM (SELECT cod_imovel_a AS cod FROM sobreposicao
-                                                UNION ALL SELECT cod_imovel_b FROM sobreposicao)
-                GROUP BY cod) n ON n.cod = i.cod_imovel
-            ) TO '{entrada.as_posix()}' WITH (FORMAT GDAL, DRIVER 'GeoJSONSeq')""")
-        opcoes = ["-z12", "--drop-densest-as-needed", "--extend-zooms-if-still-dropping", "-l", "imoveis"]
+        entradas = []
+        for nome, sql in camadas.items():
+            con.execute(f"""COPY ({sql}) TO '{(Path(tmp) / f"{nome}.geojsonl").as_posix()}'
+                            WITH (FORMAT GDAL, DRIVER 'GeoJSONSeq')""")
+            entradas += ["-L", f"{nome}:{nome}.geojsonl"]   # sem -L o nome da camada leva a extensão
+        opcoes = ["-z12", "--drop-densest-as-needed", "--extend-zooms-if-still-dropping", "--force"]
         if nativo:
-            subprocess.run([nativo, "-o", str(Path(tmp) / "imoveis.pmtiles"), "--force", *opcoes, str(entrada)],
-                           check=True)
+            subprocess.run([nativo, "-o", "saida.pmtiles", *opcoes, *entradas], cwd=tmp, check=True)
         else:
-            subprocess.run(["docker", "run", "--rm", "-v", f"{Path(tmp).resolve()}:/tiles", imagem,
-                            "tippecanoe", "-o", "/tiles/imoveis.pmtiles", "--force", *opcoes,
-                            "/tiles/imoveis.geojsonl"], check=True)
-        destino.write_bytes((Path(tmp) / "imoveis.pmtiles").read_bytes())
+            subprocess.run(["docker", "run", "--rm", "-v", f"{Path(tmp).resolve()}:/tiles", "-w", "/tiles",
+                            imagem, "tippecanoe", "-o", "saida.pmtiles", *opcoes, *entradas], check=True)
+        destino.write_bytes((Path(tmp) / "saida.pmtiles").read_bytes())
 
 
 PAGES = "https://juliano-sabio.github.io/inovacar-dpg"
@@ -283,12 +349,16 @@ def build(pasta, saida, tiles=False):
     for uf, fotos in por_uf.items():
         d = saida / uf
         d.mkdir(parents=True, exist_ok=True)
+        tem = tematicos(pasta, uf)
+        n_temas = ambiental(con, tem and tem[1], d / "temas.parquet")
         corrigidas = imoveis(con, fotos[-1][1], d / "imoveis.parquet")
         n_sob = sobreposicoes(con, d / "sobreposicoes.parquet")
         n_mud = mudancas(con, fotos, d / "mudancas.parquet")
         dic["por_uf"][uf] = medir(con)
         if tiles:
             pmtiles(con, d / "imoveis.pmtiles")
+            if tem:
+                pmtiles_temas(con, d / "temas.pmtiles")
         manifesto["ufs"][uf] = {
             "fotografias": [{"data": data.isoformat(), "release": f"fotografia-{uf}-{data}",
                              "imoveis": con.execute(f"SELECT count(*) FROM '{f.as_posix()}'").fetchone()[0],
@@ -296,6 +366,7 @@ def build(pasta, saida, tiles=False):
             "ultima": fotos[-1][0].isoformat(),
             "imoveis": con.execute("SELECT count(*) FROM imovel").fetchone()[0],
             "geometrias_corrigidas": corrigidas, "sobreposicoes": n_sob, "mudancas": n_mud,
+            "temas": tem and {"data": tem[0], "release": f"fotografia-{uf}-{tem[0]}", "imoveis": n_temas},
         }
     (saida / "dicionario.json").write_text(json.dumps(dic, ensure_ascii=False, indent=2), encoding="utf-8")
     manifesto["arquivos"] = {p.relative_to(saida).as_posix(): {"bytes": p.stat().st_size, "sha256": sha256(p)}

@@ -139,3 +139,45 @@ def test_coletar_desiste_depois_de_3_falhas_passageiras():
     with pytest.raises(coletar.ColetaIncompleta, match="3 tentativas"):
         coletar.coletar("rr", fonte, dormir=sem_pausa)
     assert len(fonte.urls) == 4
+
+
+def test_camada_tematica_usa_o_wfs_da_consulta_publica_filtrado_por_uf():
+    fonte = Fonte(1500)
+    guardadas = []
+    assert coletar.coletar("rr", fonte, dormir=sem_pausa, camada="arl_proposta", guardar=guardadas.append) == []
+    assert [len(p) for p in guardadas] == [1000, 500]          # páginas não ficam em memória
+    for u in fonte.urls:
+        assert u.startswith(coletar.TEMATICO)
+        q = parse_qs(urlparse(u).query)
+        assert q["typeNames"] == ["consulta_publica:arl_proposta"]
+        assert q["CQL_FILTER"] == ["uf='RR'"]
+        assert "sortBy" not in q        # cod_imovel se repete nessas camadas: ordenar por ele embaralha as páginas
+
+
+def test_coletar_temas_grava_temas_e_cadastro(tmp_path):
+    import duckdb
+
+    temas, cadastro = coletar.coletar_temas("rr", tmp_path, "2026-12-10", Fonte(3), dormir=sem_pausa)
+    con = duckdb.connect()
+    con.sql("LOAD spatial")
+    por_tema = dict(con.execute(f"SELECT tema, count(*) FROM '{temas.as_posix()}' GROUP BY tema").fetchall())
+    assert por_tema == {"reserva_legal": 9, "vegetacao_nativa": 3, "area_consolidada": 3, "app": 75}
+    assert con.execute(f"SELECT typeof(geometry) FROM '{temas.as_posix()}' LIMIT 1").fetchone()[0].startswith("GEOMETRY")
+    linhas = con.execute(f"SELECT cod_imovel, tipo_imovel, sobreposicao_area_indigena FROM '{cadastro.as_posix()}'").fetchall()
+    assert len(linhas) == 9                                      # 3 por camada: iru, ast, pct
+    assert linhas[0][:2] == ("RR-1400100-00000000000000000000000000000000", "IRU")
+
+
+def test_coletar_temas_retoma_de_onde_parou(tmp_path):
+    # cai na 6ª chamada (contagem + página por camada): as duas que terminaram ficam guardadas
+    falha = Fonte(3, status_por_chamada={6: 403})
+    with pytest.raises(coletar.FonteBloqueada):
+        coletar.coletar_temas("rr", tmp_path, "2026-12-10", falha, dormir=sem_pausa)
+    assert sorted(p.name for p in (tmp_path / ".parcial_rr_2026-12-10").glob("*.parquet")) == ["arl_averbada.parquet", "arl_proposta.parquet"]
+
+    retomada = Fonte(3)
+    coletar.coletar_temas("rr", tmp_path, "2026-12-10", retomada, dormir=sem_pausa)
+    pedidas = {parse_qs(urlparse(u).query)["typeNames"][0] for u in retomada.urls}
+    assert "consulta_publica:arl_proposta" not in pedidas      # não baixou de novo
+    assert not (tmp_path / ".parcial_rr_2026-12-10").exists()  # terminou e limpou
+    assert (tmp_path / "temas_rr_2026-12-10.parquet").exists()

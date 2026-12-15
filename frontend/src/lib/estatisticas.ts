@@ -1,3 +1,5 @@
+import { SOBREPOSICOES, TEMAS, type Sobreposicao, type Tema } from './filtro'
+
 export type Consulta = (sql: string, params?: unknown[]) => Promise<Record<string, unknown>[]>
 
 export type Estatisticas = {
@@ -44,4 +46,25 @@ export async function porMunicipio(q: Consulta): Promise<LinhaMunicipio[]> {
             count(*) FILTER (WHERE cod_imovel IN (${COM_SOB}))::INTEGER AS "comSobreposicao"
      FROM imoveis GROUP BY 1 ORDER BY imoveis DESC, municipio`)
   return l as LinhaMunicipio[]
+}
+
+export type Ambiental = {
+  temas: { tema: Tema; imoveis: number; area: number }[]
+  sobre: { sobreposicao: Sobreposicao; imoveis: number }[]
+}
+
+/** Temas declarados e sobreposições apontadas pelo Sicar; mesma semântica de area_por_tema_ha e
+ *  imoveis_sobre em /estatisticas/{cod_municipio_ibge}. */
+export async function ambiental(q: Consulta, municipio?: number): Promise<Ambiental> {
+  const onde = municipio === undefined ? '' : ' WHERE cod_municipio_ibge = ?'
+  const p = municipio === undefined ? [] : [municipio]
+  const [l] = await q(`SELECT ${[
+    ...Object.entries(TEMAS).flatMap(([t, { coluna }]) => [
+      `count(*) FILTER (WHERE ${coluna} > 0)::INTEGER AS "n_${t}"`, `coalesce(sum(${coluna}), 0)::DOUBLE AS "a_${t}"`]),
+    ...Object.keys(SOBREPOSICOES).map((s) => `count(*) FILTER (WHERE sobreposicao_${s} > 0)::INTEGER AS "s_${s}"`),
+  ].join(', ')} FROM imoveis${onde}`, p)
+  return {
+    temas: (Object.keys(TEMAS) as Tema[]).map((t) => ({ tema: t, imoveis: l[`n_${t}`] as number, area: l[`a_${t}`] as number })),
+    sobre: (Object.keys(SOBREPOSICOES) as Sobreposicao[]).map((s) => ({ sobreposicao: s, imoveis: l[`s_${s}`] as number })),
+  }
 }

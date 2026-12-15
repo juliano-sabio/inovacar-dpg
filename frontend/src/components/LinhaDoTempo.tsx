@@ -32,8 +32,10 @@ export function LinhaDoTempo({ selecionar }: { selecionar: (cod: string) => void
       <section className="max-w-2xl">
         <h2 className="mb-2 text-base font-semibold">O que mudou</h2>
         <p className="text-muted-foreground">
-          Só há {fotos.length === 1 ? 'uma fotografia' : `${fotos.length} fotografias sem diferença`} ({fotos.map(dataBR).join(', ')}).
-          As mudanças aparecem a partir da coleta seguinte, toda segunda-feira.
+          {fotos.length === 1
+            ? `Por enquanto só existe a coleta de ${dataBR(fotos[0])}.`
+            : `As ${fotos.length} coletas (${fotos.map(dataBR).join(', ')}) não têm diferença entre si.`}{' '}
+          O cadastro é baixado de novo toda segunda-feira, e as mudanças aparecem aqui a partir da próxima coleta.
         </p>
       </section>
     )
@@ -42,7 +44,13 @@ export function LinhaDoTempo({ selecionar }: { selecionar: (cod: string) => void
   const presentes = Object.keys(CAMPOS).filter((c) => porData.some((d) => d.campos[c]))
   return (
     <section className="grid max-w-4xl gap-4">
-      <h2 className="text-base font-semibold">O que mudou, por semana</h2>
+      <div className="grid gap-1">
+        <h2 className="text-base font-semibold">O que mudou, por semana</h2>
+        <p className="text-xs text-muted-foreground">
+          Toda segunda-feira o cadastro é baixado de novo e comparado com a semana anterior. Cada barra soma o que mudou:
+          imóveis que entraram ou saíram do Sicar e os que mudaram de situação, condição, área ou perímetro, e registros repetidos na fonte.
+        </p>
+      </div>
       <ul aria-label="Legenda" className="flex flex-wrap gap-3 text-xs">
         {presentes.map((c) => (
           <li key={c} className="flex items-center gap-1.5"><span aria-hidden className="size-2.5" style={{ background: COR[c] }} />{CAMPOS[c]}</li>

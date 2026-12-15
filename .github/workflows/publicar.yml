@@ -34,8 +34,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p coletas
+          temas=""
+          # a lista vem da mais nova para a mais antiga: dos temas basta a coleta mais recente
+          # ponytail: uma UF só; com várias UFs, guardar a mais recente de cada uma
           for tag in $(gh release list --limit 1000 --json tagName --jq '.[].tagName | select(startswith("fotografia-"))'); do
             gh release download "$tag" -D coletas --pattern 'fotografia_*.parquet'
+            if [ -z "$temas" ] && gh release download "$tag" -D coletas --pattern 'temas_*.parquet' --pattern 'cadastro_*.parquet'; then
+              temas="$tag"
+            fi
           done
           ls -la coletas
       - name: Build

@@ -44,7 +44,7 @@ export function Verificacao({ selecionar }: Props) {
   return (
     <div className="mx-auto grid max-w-5xl gap-4">
       <div className="grid gap-1">
-        <h2 className="text-base font-semibold">Verificação em lote</h2>
+        <h2 className="text-base font-semibold">Conferir vários imóveis de uma vez</h2>
         <p className="text-xs text-muted-foreground">
           Cole até {numeroBR(LIMITE)} códigos de imóvel (um por linha, ou separados por vírgula, ponto e vírgula ou
           espaço) ou carregue um arquivo de texto. A conferência roda no seu navegador.
@@ -78,8 +78,10 @@ export function Verificacao({ selecionar }: Props) {
         <section aria-labelledby="v-resumo" className="grid gap-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 id="v-resumo" className="text-sm font-semibold">
-              {numeroBR(resultado.length)} verificados, {numeroBR(achados)} encontrados,{' '}
-              {numeroBR(resultado.length - achados)} não encontrados, {numeroBR(comSob)} com sobreposição
+              {numeroBR(resultado.length)} {resultado.length === 1 ? 'verificado' : 'verificados'},{' '}
+              {numeroBR(achados)} {achados === 1 ? 'encontrado' : 'encontrados'},{' '}
+              {numeroBR(resultado.length - achados)} não {resultado.length - achados === 1 ? 'encontrado' : 'encontrados'},{' '}
+              {numeroBR(comSob)} com sobreposição
             </h3>
             <Button type="button" variant="outline" size="sm" onClick={baixar} disabled={resultado.length === 0}>
               <Download className="size-4" aria-hidden />
@@ -88,7 +90,7 @@ export function Verificacao({ selecionar }: Props) {
           </div>
           <Table className="text-xs">
             <TableHeader><TableRow>
-              <TableHead>Código</TableHead><TableHead>Encontrado</TableHead><TableHead>Status</TableHead>
+              <TableHead>Código</TableHead><TableHead>Encontrado</TableHead><TableHead>Situação</TableHead>
               <TableHead>Condição</TableHead><TableHead className="text-right">Área (ha)</TableHead>
               <TableHead>Município</TableHead><TableHead className="text-right">Sobreposições</TableHead>
               <TableHead>Última mudança</TableHead>

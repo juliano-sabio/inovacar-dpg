@@ -5,7 +5,7 @@ Cadastro Ambiental Rural com agilidade, transparência, alta disponibilidade, se
 pouco processamento no sistema de origem.
 
 A ideia é **não pôr servidor no caminho da consulta**:
-1. Uma vez por semana, um coletor lê a camada pública do Sicar.
+1. Uma vez por semana, um coletor lê as camadas públicas do Sicar: imóveis, temas ambientais e cadastro.
 2. Ele publica a base como arquivos abertos (GeoParquet e PMTiles) num CDN.
 3. O navegador consulta esses arquivos direto, com DuckDB-WASM, baixando só os trechos de que precisa.
 
@@ -24,14 +24,25 @@ O piloto cobre **Roraima**: 30.380 imóveis na fotografia de 08/12/2026.
 ## O que dá para fazer
 
 **No portal, sem login, sem captcha e sem formulário:**
-- **Mapa:** mostra todos os imóveis, coloridos por status.
-- **Busca e filtros:** busca por código CAR, mais filtros por município, status, condição, faixa de
-  área e "mudou desde".
-- **Ficha do imóvel:** traz o perímetro exato, as sobreposições com área e o histórico de mudanças.
-  Cada ficha tem um link próprio, que pode ser compartilhado.
+- **Mapa:** mostra todos os imóveis, coloridos por status, sobre o mapa de ruas ou sobre imagem de
+  satélite, e liga e desliga as camadas de Reserva Legal, APP, vegetação nativa e área consolidada.
+- **Busca:** um campo só, que aceita o nome do município (com ou sem acento), parte do código CAR,
+  uma coordenada (decimal ou graus/minutos/segundos) ou um link do Google Maps ou do OpenStreetMap.
+  Para coordenada, diz qual CAR cobre aquele ponto. O botão "Qual CAR está onde estou?" faz o mesmo com
+  a localização do aparelho.
+- **Filtros:** município e situação do cadastro à vista; em "Mais filtros", condição, faixa de área,
+  "mudou desde", tema ambiental declarado e sobreposição apontada pelo Sicar (terra indígena, unidade
+  de conservação, quilombo, área embargada, terras da União).
+- **Ficha do imóvel:** abre com um resumo em linguagem simples (situação do cadastro, área, Reserva
+  Legal e vegetação declaradas, sobreposições apontadas pelo Sicar). Em "Ver detalhes técnicos" ficam
+  o perímetro exato, a área de cada tema ambiental em hectares e em % do imóvel e o link da API. As
+  sobreposições com outros imóveis e o histórico de mudanças ficam sempre visíveis. Cada ficha tem um
+  link próprio, que pode ser compartilhado.
 - **Exportação com 1 clique:** baixa o resultado filtrado em CSV, GeoJSON ou Parquet, gerado no
   próprio navegador.
-- **Estatísticas:** números por UF e por município (status, condição, área, sobreposições).
+- **Estatísticas:** números por UF e por município (status, condição, área, temas ambientais,
+  sobreposições). Um clique leva ao mapa com o recorte filtrado, como os 181 imóveis que o Sicar
+  aponta sobre terra indígena em Roraima.
 - **Verificação em lote:** cole até 1.000 códigos CAR e confira status, condição, sobreposições e
   última mudança de cada um. É o caso de uso de bancos no crédito rural.
 - **O que mudou:** linha do tempo das mudanças entre fotografias.
@@ -44,7 +55,9 @@ O piloto cobre **Roraima**: 30.380 imóveis na fotografia de 08/12/2026.
 API=https://inovacar-api.onrender.com
 curl "$API/imoveis?municipio=1400407&status=AT&limite=10"          # lista paginada
 curl "$API/imoveis?municipio=1400407&formato=csv" -o normandia.csv  # exporta o recorte (csv|geojson|parquet)
-curl "$API/imoveis/RR-1400407-00060358439A4F148F68D5DDD93E67DE"     # um imóvel, com sobreposições e mudanças
+curl "$API/imoveis?sobreposicao=area_indigena&limite=10"           # sobre terra indígena, segundo o Sicar
+curl "$API/imoveis?tema=reserva_legal&municipio=1400407"             # declarou Reserva Legal
+curl "$API/imoveis/RR-1400407-00060358439A4F148F68D5DDD93E67DE"     # um imóvel, com temas, sobreposições e mudanças
 curl -X POST "$API/verificacao" -H "Content-Type: application/json" \
      -d '{"codigos": ["RR-1400407-00060358439A4F148F68D5DDD93E67DE"]}' # lote de até 1.000 códigos
 curl "$API/estatisticas/1400407"                                     # agregados do município
@@ -67,10 +80,11 @@ GROUP BY 1;
 ## Como funciona
 
 ```
-WFS público do Sicar ──1x/semana──> coletor ──> fotografia_<uf>_<data>.parquet (GitHub Release)
+WFS públicos do Sicar ──1x/semana──> coletor ──> fotografia, temas e cadastro .parquet (GitHub Release)
                                                         │
                                       build: GeoParquet ordenado (Hilbert) + bbox,
-                                      sobreposições, mudanças entre fotografias,
+                                      temas ambientais por imóvel, sobreposições,
+                                      mudanças entre fotografias,
                                       PMTiles, dicionário, manifesto
                                                         │
                                           pacote estático (GitHub Pages / CDN)
@@ -81,15 +95,20 @@ WFS público do Sicar ──1x/semana──> coletor ──> fotografia_<uf>_<da
 
 | Parte | Pasta | O que faz |
 |---|---|---|
-| Coletor | `data-pipeline/coletar.py` | Pagina o WFS com pausa entre chamadas. Para no primeiro 403/429 e nunca publica fotografia parcial. |
-| Build | `data-pipeline/build.py` | Gera `imoveis.parquet` (GeoParquet 1.1 com bbox), `sobreposicoes.parquet`, `mudancas.parquet`, `imoveis.pmtiles`, `dicionario.json`, `manifesto.json` e `dados.html`. |
+| Coletor | `data-pipeline/coletar.py` | Pagina os WFS com pausa entre chamadas. Para no primeiro 403/429 e nunca publica fotografia parcial. A coleta temática (~1 h em RR) retoma de onde parou se cair. |
+| Build | `data-pipeline/build.py` | Gera `imoveis.parquet` (GeoParquet 1.1 com bbox e as áreas de cada tema), `temas.parquet`, `sobreposicoes.parquet`, `mudancas.parquet`, `imoveis.pmtiles`, `temas.pmtiles`, `dicionario.json`, `manifesto.json` e `dados.html`. |
 | Publicação | `.github/workflows/` | `coletar.yml` roda toda segunda-feira e grava a fotografia como Release. `publicar.yml` refaz o pacote com todas as fotografias, gera o portal e publica no Pages. |
 | API | `backend/` | Lê o mesmo pacote estático e recarrega quando o manifesto muda. |
+| Benchmark | `benchmarks/` | Carga na API com p50/p95/p99, CPU e RAM. Resultados no [README da pasta](benchmarks/README.md). |
 | Portal | `frontend/` | Vite + React + MapLibre + DuckDB-WASM. Os arquivos levam o hash da versão na URL, para o cache não misturar versões. |
 
 **Por que escala:** a consulta não passa por nenhum servidor nosso. O custo por usuário a mais é o de um
 CDN servindo arquivos. Para a escala nacional, o mesmo pacote vai para um bucket S3 ou R2, um
 arquivo por UF. O Sicar recebe uma leitura por semana, não uma por consulta.
+
+A API é a parte com servidor. No tamanho do plano gratuito do Render (0,1 CPU, 512 MB), com Roraima
+inteira, ela responde a ficha de um imóvel em 92 ms (p50) e aguenta 50 usuários simultâneos sem erro;
+com 1 CPU, a mesma ficha sai em 6 ms. Detalhes em [benchmarks/README.md](benchmarks/README.md).
 
 ## Rodar localmente
 
@@ -109,7 +128,8 @@ cd frontend && npm ci && npm run dev                                            
 cd backend && CAR_DADOS=../publico ../.venv/bin/uvicorn app:criar_app --factory --port 8000
 ```
 
-Para coletar uma UF do Sicar: `python data-pipeline/coletar.py --uf rr`.
+Para coletar uma UF do Sicar: `python data-pipeline/coletar.py --uf rr` (imóveis) e
+`python data-pipeline/coletar.py --uf rr --temas` (temas ambientais e cadastro).
 
 ## Testes
 
@@ -122,8 +142,12 @@ cd frontend && npm test                             # SQL do portal no DuckDB-WA
 ## Limites conhecidos
 
 - Só Roraima no piloto. As outras UFs usam o mesmo código; falta só coletar.
-- As camadas temáticas (APP, Reserva Legal, vegetação nativa) existem em outro WFS do Sicar e ficaram
-  fora do piloto.
+- Dos temas, entram Reserva Legal, APP, vegetação nativa e área consolidada. Hidrografia, uso restrito,
+  servidão e infraestrutura existem no mesmo WFS e ficaram de fora.
+- As sobreposições com terra indígena, unidade de conservação etc. são as que o próprio Sicar calcula.
+  O Sicar não documenta a unidade; os valores são compatíveis com hectares.
+- Não há busca pelo nome do proprietário. O nome não está nos dados públicos do Sicar (LGPD), e o
+  portal não tenta obtê-lo de outra fonte.
 - O histórico começa em 08/12/2026, a primeira fotografia.
 - A fonte tem divergências: geometrias inválidas, código com município diferente do informado, área
   declarada diferente da calculada. O build não as esconde. Elas estão contadas em `dicionario.json`

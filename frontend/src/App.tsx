@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Busca } from '@/components/Busca'
 import { Dicionario } from '@/components/Dicionario'
 import { Estatisticas } from '@/components/Estatisticas'
 import { FichaImovel } from '@/components/FichaImovel'
 import { LinhaDoTempo } from '@/components/LinhaDoTempo'
-import { Mapa } from '@/components/Mapa'
+import { Mapa, type Foco } from '@/components/Mapa'
 import { PainelFiltros } from '@/components/PainelFiltros'
 import { Resultados } from '@/components/Resultados'
 import { Verificacao } from '@/components/Verificacao'
@@ -48,6 +49,7 @@ export default function App() {
   const [limites, setLimites] = useState<[number, number, number, number] | null>(null)
   const [ficha, setFicha] = useState<dados.Ficha | null>(null)
   const [geometria, setGeometria] = useState<GeoJSON.Geometry | null>(null)
+  const [foco, setFoco] = useState<Foco | null>(null)
   const escuro = useEscuro()
 
   useEffect(() => {
@@ -97,13 +99,13 @@ export default function App() {
   }, [pronto, cod])
 
   const selecionar = useCallback((c: string) => irPara(`/imovel/${encodeURIComponent(c)}`), [])
-  const buscarCodigo = useCallback(async (c: string) => {
-    const f = await dados.ficha(c)
-    if (f) selecionar(c)
-    return f !== null
-  }, [selecionar])
-
   const mudarFiltros = (f: Filtros) => { setFiltros(f); setPagina(1) }
+
+  // escolher um município (no filtro, na busca ou nas estatísticas) leva o mapa até ele
+  useEffect(() => {
+    if (!pronto || filtros.municipio === undefined) return
+    dados.caixaMunicipio(filtros.municipio).then((caixa) => setFoco((f) => ({ n: (f?.n ?? 0) + 1, caixa })))
+  }, [pronto, filtros.municipio])
   const ufAtual = pronto ? Object.entries(dados.manifesto.ufs)[0] : null
 
   const link = (h: string, rotulo: string, ativo: boolean) => (
@@ -142,7 +144,7 @@ export default function App() {
         <main className="overflow-y-auto p-4">
           {pronto && ufAtual && (
             <Estatisticas uf={ufAtual[0]} fotografia={ufAtual[1].ultima} municipios={opcoes.municipios}
-                          abrirNoMapa={(cod) => { mudarFiltros({ municipio: cod }); irPara('/') }} />
+                          abrirNoMapa={(f) => { mudarFiltros(f); irPara('/') }} />
           )}
         </main>
       ) : vista.nome === 'verificacao' ? (
@@ -152,22 +154,25 @@ export default function App() {
       ) : (
         <main className="grid min-h-0 grid-rows-[auto_minmax(24rem,1fr)] lg:grid-cols-[26rem_1fr] lg:grid-rows-1">
           <aside className="grid grid-cols-1 content-start gap-4 overflow-y-auto border-b p-3 lg:border-r lg:border-b-0">
+            <Busca selecionar={selecionar}
+                   escolherMunicipio={(m) => mudarFiltros({ ...filtros, municipio: m })}
+                   marcar={(lon, lat) => setFoco((f) => ({ n: (f?.n ?? 0) + 1, ponto: [lon, lat] }))} />
             <PainelFiltros valor={filtros} mudar={mudarFiltros} municipios={opcoes.municipios}
-                           condicoes={opcoes.condicoes} buscarCodigo={buscarCodigo} />
+                           condicoes={opcoes.condicoes} temas={dados.temTemas()} />
             <Resultados filtros={filtros} total={resultado.total} linhas={resultado.linhas} pagina={pagina}
                         mudarPagina={setPagina} selecionado={cod} selecionar={selecionar} />
           </aside>
           <div className="relative min-h-0">
             {ufAtual && limites && (
               <Mapa uf={ufAtual[0]} limites={limites} codigos={codigos} geometria={geometria}
-                    escuro={escuro} aoClicar={selecionar} />
+                    escuro={escuro} aoClicar={selecionar} foco={foco} />
             )}
             {aviso && <p role="status" className="absolute top-2 left-14 border bg-card px-2 py-1 text-xs">{aviso}</p>}
             {cod && (
               <div className="absolute inset-x-2 bottom-10 grid max-h-[60%] grid-rows-[minmax(0,1fr)] sm:inset-x-auto sm:top-2 sm:right-2 sm:bottom-auto sm:max-h-[calc(100%-3rem)] sm:w-96">
                 {ficha ? (
                   <FichaImovel ficha={ficha} fechar={() => irPara('/')} selecionar={selecionar}
-                               primeiraFotografia={ufAtual?.[1].fotografias[0].data ?? ''} />
+                               primeiraFotografia={ufAtual?.[1].fotografias[0].data ?? ''} temas={dados.temTemas()} />
                 ) : (
                   <p role="status" className="border bg-card p-3 text-xs">Carregando {cod}…</p>
                 )}

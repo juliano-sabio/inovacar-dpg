@@ -17,6 +17,26 @@ CAMPOS = {
     "geometry": "Perímetro do imóvel, Polygon ou MultiPolygon em lon/lat (OGC:CRS84). Geometrias inválidas no "
                 "Sicar são corrigidas com ST_MakeValid.",
     "geometria_corrigida": "true quando a geometria publicada pelo Sicar era inválida e foi corrigida aqui.",
+    "area_reserva_legal_ha": "Área de Reserva Legal declarada (proposta, averbada ou aprovada), em hectares, "
+                             "calculada em EPSG:5880 a partir dos polígonos unidos. Nula se o imóvel não tem "
+                             "o tema ou se a coleta temática não rodou.",
+    "area_app_ha": "Área de Preservação Permanente declarada, em hectares, somando todos os tipos de APP (rio, "
+                   "nascente, lago, vereda, topo de morro etc.) depois de unir os polígonos, para não contar "
+                   "duas vezes onde eles se sobrepõem.",
+    "area_vegetacao_nativa_ha": "Remanescente de vegetação nativa declarado, em hectares.",
+    "area_consolidada_ha": "Área rural consolidada declarada (ocupação anterior a 22/07/2008), em hectares.",
+    "situacao_analise": "Situação da análise do cadastro na consulta pública do Sicar.",
+    "bioma": "Código do bioma informado pelo Sicar, como veio.",
+    "modulos_rurais": "Tamanho do imóvel em módulos, como informado pela consulta pública.",
+    "sobreposicao_area_indigena": "Sobreposição com terra indígena calculada pelo próprio Sicar, como veio. "
+                                  "Zero quando não há. O Sicar não documenta a unidade; os valores são "
+                                  "compatíveis com hectares (ex.: um PCT de 580.527 ha com 594.146 sobre unidade "
+                                  "de conservação, ou seja, inteiro dentro dela). O mesmo vale para as outras "
+                                  "colunas sobreposicao_*.",
+    "sobreposicao_unidade_conservacao": "Sobreposição com unidade de conservação, calculada pelo Sicar.",
+    "sobreposicao_quilombo": "Sobreposição com território quilombola, calculada pelo Sicar.",
+    "sobreposicao_area_embargada": "Sobreposição com área embargada pelo Ibama, calculada pelo Sicar.",
+    "sobreposicao_terras_da_uniao": "Sobreposição com terras da União, calculada pelo Sicar.",
     "bbox": "Retângulo envolvente (xmin, ymin, xmax, ymax), declarado como covering do GeoParquet 1.1: "
             "permite filtrar por região lendo só os trechos necessários do arquivo.",
 }
@@ -32,6 +52,9 @@ ARQUIVOS = {
                         "ou registros_repetidos (código que aparece mais de uma vez; comparado como conjunto).",
     "imoveis.pmtiles": "Tiles vetoriais da camada imoveis para o mapa (cod_imovel, status_imovel, condicao, area, "
                        "n_sobreposicoes).",
+    "temas.parquet": "Polígonos ambientais declarados, um por imóvel e tema (reserva_legal, app, "
+                     "vegetacao_nativa, area_consolidada), já unidos. Colunas cod_imovel, tema, geometry.",
+    "temas.pmtiles": "Tiles vetoriais de temas.parquet, uma camada por tema (cod_imovel).",
     "manifesto.json": "Fotografias usadas, contagens e sha256 de cada arquivo publicado.",
 }
 
@@ -39,6 +62,9 @@ FONTE = {
     "wfs": "https://geoserver.car.gov.br/geoserver/sicar/wfs",
     "camada": "sicar:sicar_imoveis_<uf>",
     "frequencia": "semanal (segunda-feira), uma chamada por vez, com pausa entre chamadas",
+    "wfs_tematico": "https://consulta.car.gov.br/geoserver/consulta_publica/wfs",
+    "camadas_tematicas": "arl_*, app_*, vegetacao_nativa, area_consolidada (polígonos) e iru, ast, pct "
+                         "(atributos, sem geometria), filtradas por uf",
 }
 
 # Download público em zip (consultapublica.car.gov.br): mesmo conteúdo, outros nomes.
