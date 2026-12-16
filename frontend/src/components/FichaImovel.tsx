@@ -2,6 +2,7 @@ import { ExternalLink, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { Ficha } from '@/lib/dados'
 import { SOBREPOSICOES, TEMAS } from '@/lib/filtro'
+import { frase as fraseMudanca } from '@/lib/historico'
 import { API, STATUS, dataBR, numeroBR } from '@/lib/status'
 
 type Props = {
@@ -10,10 +11,6 @@ type Props = {
   temas: boolean
 }
 
-const NOMES_CAMPO: Record<string, string> = {
-  entrada: 'Entrou na base', saida: 'Saiu da base', status_imovel: 'Status', condicao: 'Condição',
-  area: 'Área declarada', geometria: 'Perímetro', registros_repetidos: 'Registros repetidos',
-}
 
 // o que cada situação quer dizer, para quem não conhece o CAR
 const SITUACAO: Record<string, string> = {
@@ -146,14 +143,12 @@ export function FichaImovel({ ficha, fechar, selecionar, primeiraFotografia, tem
       <div className="grid gap-1">
         <h3 className="font-semibold">Histórico</h3>
         {ficha.mudancas.length === 0 ? (
-          <p className="text-muted-foreground">Sem mudanças desde a primeira fotografia ({dataBR(primeiraFotografia)}).</p>
+          <p className="text-muted-foreground">Nenhuma mudança desde a primeira coleta ({dataBR(primeiraFotografia)}).</p>
         ) : (
           <ol className="grid gap-1">
             {ficha.mudancas.map((m, i) => (
               <li key={i}>
-                <span className="font-mono">{dataBR(m.data_para as string)}</span>{' '}
-                {NOMES_CAMPO[m.campo as string] ?? (m.campo as string)}
-                {m.valor_de != null && <>: <s className="text-muted-foreground">{m.valor_de as string}</s> → {m.valor_para as string}</>}
+                <span className="font-mono">{dataBR(m.data_para as string)}</span>: {fraseMudanca(m)}
               </li>
             ))}
           </ol>

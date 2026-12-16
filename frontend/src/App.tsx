@@ -50,6 +50,8 @@ export default function App() {
   const [ficha, setFicha] = useState<dados.Ficha | null>(null)
   const [geometria, setGeometria] = useState<GeoJSON.Geometry | null>(null)
   const [foco, setFoco] = useState<Foco | null>(null)
+  const [mudaram, setMudaram] = useState<Awaited<ReturnType<typeof dados.mudaramUltima>>>(null)
+  const [destacar, setDestacar] = useState(false)
   const escuro = useEscuro()
 
   useEffect(() => {
@@ -63,6 +65,7 @@ export default function App() {
       .then(async () => {
         const [municipios, condicoes, lim] = await Promise.all([dados.municipios(), dados.condicoes(), dados.limites()])
         setOpcoes({ municipios, condicoes })
+        setMudaram(await dados.mudaramUltima())
         setLimites(lim)
         setPronto(true)
       })
@@ -139,7 +142,12 @@ export default function App() {
       {erro ? (
         <p role="alert" className="p-4 text-destructive">Não foi possível abrir os dados: {erro}</p>
       ) : vista.nome === 'mudancas' ? (
-        <main className="overflow-y-auto p-4">{pronto && <LinhaDoTempo selecionar={selecionar} />}</main>
+        <main className="overflow-y-auto p-4">
+          {pronto && (
+            <LinhaDoTempo selecionar={selecionar} mudaram={mudaram}
+                          verNoMapa={() => { mudarFiltros({ mudouDesde: mudaram!.para }); setDestacar(true); irPara('/') }} />
+          )}
+        </main>
       ) : vista.nome === 'estatisticas' ? (
         <main className="overflow-y-auto p-4">
           {pronto && ufAtual && (
@@ -165,7 +173,8 @@ export default function App() {
           <div className="relative min-h-0">
             {ufAtual && limites && (
               <Mapa uf={ufAtual[0]} limites={limites} codigos={codigos} geometria={geometria}
-                    escuro={escuro} aoClicar={selecionar} foco={foco} />
+                    escuro={escuro} aoClicar={selecionar} foco={foco}
+                    mudaram={mudaram} destacar={destacar} mudarDestacar={setDestacar} />
             )}
             {aviso && <p role="status" className="absolute top-2 left-14 border bg-card px-2 py-1 text-xs">{aviso}</p>}
             {cod && (

@@ -110,6 +110,16 @@ export async function ficha(cod: string) {
 }
 export type Ficha = NonNullable<Awaited<ReturnType<typeof ficha>>>
 
+/** Imóveis (ainda na base) que mudaram entre as duas últimas coletas; null antes da segunda coleta. */
+export async function mudaramUltima(): Promise<{ de: string; para: string; codigos: string[] } | null> {
+  const l = await consultar(
+    `SELECT data_de::VARCHAR AS de, data_para::VARCHAR AS para, cod_imovel FROM mudancas
+     WHERE data_para = (SELECT max(data_para) FROM mudancas) AND cod_imovel IN (SELECT cod_imovel FROM imoveis)
+     GROUP BY ALL`)
+  if (l.length === 0) return null
+  return { de: l[0].de as string, para: l[0].para as string, codigos: [...new Set(l.map((x) => x.cod_imovel as string))] }
+}
+
 const carregarEspacial = () => (espacial ??= con.query('INSTALL spatial; LOAD spatial'))
 
 /** Geometria exata do imóvel. O bbox exato faz as estatísticas do Parquet (ordem Hilbert)

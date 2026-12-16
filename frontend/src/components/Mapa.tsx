@@ -5,7 +5,7 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import { Protocol } from 'pmtiles'
 import { manifesto, urlVersao } from '@/lib/dados'
 import { TEMAS, type Tema } from '@/lib/filtro'
-import { CORES_STATUS, CORES_TEMA, STATUS } from '@/lib/status'
+import { CORES_STATUS, CORES_TEMA, STATUS, dataBR, numeroBR } from '@/lib/status'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 
 // no build o MapLibre não acha o próprio worker (calcula o caminho a partir do módulo, que o bundler move)
@@ -19,6 +19,8 @@ const ESTILO = {
 const VAZIO: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
 // imagem de satélite sem chave de acesso; os termos da Esri pedem a atribuição abaixo
 const SATELITE = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
+// contorno dos imóveis que mudaram na última coleta: fora das cores de status e de tema, ≥ 4,5:1 no fundo de cada estilo
+const COR_MUDOU = { claro: '#0e7490', escuro: '#22d3ee' }
 
 /** Para onde levar o mapa: a caixa de um município ou um ponto procurado. `n` muda a cada pedido. */
 export type Foco = { n: number; caixa?: [number, number, number, number]; ponto?: [number, number] }
@@ -31,6 +33,10 @@ type Props = {
   escuro: boolean
   aoClicar: (cod: string) => void
   foco: Foco | null
+  /** imóveis que mudaram entre as duas últimas coletas */
+  mudaram: { de: string; para: string; codigos: string[] } | null
+  destacar: boolean
+  mudarDestacar: (v: boolean) => void
 }
 
 function caixa(g: GeoJSON.Geometry): [number, number, number, number] {
@@ -66,6 +72,9 @@ function adicionarCamadas(m: maplibregl.Map, uf: string, escuro: boolean) {
                    layout: { visibility: 'none' }, paint: { 'fill-color': c, 'fill-opacity': 0.45, 'fill-outline-color': c } })
     }
   }
+  m.addLayer({ id: 'mudou', type: 'line', source: 'imoveis', 'source-layer': 'imoveis',
+               layout: { visibility: 'none' }, filter: ['literal', false],
+               paint: { 'line-color': COR_MUDOU[tema], 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 1.5, 12, 3] } })
   m.addSource('selecionado', { type: 'geojson', data: VAZIO })
   m.addLayer({ id: 'selecionado-fundo', type: 'fill', source: 'selecionado',
                paint: { 'fill-color': escuro ? '#ffffff' : '#111111', 'fill-opacity': 0.15 } })
@@ -73,14 +82,14 @@ function adicionarCamadas(m: maplibregl.Map, uf: string, escuro: boolean) {
                paint: { 'line-color': escuro ? '#ffffff' : '#111111', 'line-width': 3 } })
 }
 
-export function Mapa({ uf, limites, codigos, geometria, escuro, aoClicar, foco }: Props) {
+export function Mapa({ uf, limites, codigos, geometria, escuro, aoClicar, foco, mudaram, destacar, mudarDestacar }: Props) {
   const div = useRef<HTMLDivElement>(null)
   const mapa = useRef<maplibregl.Map | null>(null)
   const marcador = useRef<maplibregl.Marker | null>(null)
   const [ligados, setLigados] = useState<Tema[]>([])
   const [satelite, setSatelite] = useState(false)
-  const atual = useRef({ codigos, geometria, escuro, aoClicar, ligados, satelite })
-  atual.current = { codigos, geometria, escuro, aoClicar, ligados, satelite }
+  const atual = useRef({ codigos, geometria, escuro, aoClicar, ligados, satelite, mudaram, destacar })
+  atual.current = { codigos, geometria, escuro, aoClicar, ligados, satelite, mudaram, destacar }
   const temTemas = Boolean(manifesto.arquivos[`${uf}/temas.pmtiles`])
   const estiloAplicado = useRef(escuro)
 
@@ -92,6 +101,10 @@ export function Mapa({ uf, limites, codigos, geometria, escuro, aoClicar, foco }
     m.setFilter('imoveis-contorno', filtro)
     ;(m.getSource('selecionado') as GeoJSONSource).setData(atual.current.geometria ?? VAZIO)
     m.setLayoutProperty('satelite', 'visibility', atual.current.satelite ? 'visible' : 'none')
+    const mud = atual.current.mudaram
+    m.setFilter('mudou', (mud ? ['all', ['in', ['get', 'cod_imovel'], ['literal', mud.codigos]], ...(filtro ? [filtro] : [])]
+                               : ['literal', false]) as FilterSpecification)
+    m.setLayoutProperty('mudou', 'visibility', mud && atual.current.destacar ? 'visible' : 'none')
     for (const t of Object.keys(TEMAS)) {
       if (m.getLayer(`tema-${t}`))
         m.setLayoutProperty(`tema-${t}`, 'visibility', atual.current.ligados.includes(t as Tema) ? 'visible' : 'none')
@@ -122,7 +135,7 @@ export function Mapa({ uf, limites, codigos, geometria, escuro, aoClicar, foco }
     mapa.current.setStyle(escuro ? ESTILO.escuro : ESTILO.claro)   // style.load recoloca as camadas
   }, [escuro])
 
-  useEffect(() => { if (mapa.current) aplicar(mapa.current) }, [codigos, ligados, satelite])
+  useEffect(() => { if (mapa.current) aplicar(mapa.current) }, [codigos, ligados, satelite, mudaram, destacar])
 
   useEffect(() => {
     const m = mapa.current
@@ -152,6 +165,14 @@ export function Mapa({ uf, limites, codigos, geometria, escuro, aoClicar, foco }
                  onChange={(e) => setSatelite(e.target.checked)} />
           Imagem de satélite
         </label>
+        {mudaram && (
+          <label className="flex min-h-6 cursor-pointer items-center gap-1.5 pointer-coarse:min-h-9">
+            <input type="checkbox" className="size-3.5 accent-primary pointer-coarse:size-5" checked={destacar}
+                   onChange={(e) => mudarDestacar(e.target.checked)} />
+            <span aria-hidden className="size-2.5 border-2" style={{ borderColor: COR_MUDOU[escuro ? 'escuro' : 'claro'] }} />
+            Mudou de {dataBR(mudaram.de)} para {dataBR(mudaram.para)} ({numeroBR(mudaram.codigos.length)})
+          </label>
+        )}
         <p className="font-semibold">Situação do cadastro</p>
         <ul aria-label="Legenda: situação do cadastro" className="grid gap-0.5">
           {Object.entries(STATUS).map(([s, nome]) => (

@@ -1,5 +1,8 @@
+import { MapPinned } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { Button } from '@/components/ui/button'
 import * as dados from '@/lib/dados'
+import { frase } from '@/lib/historico'
 import { dataBR, numeroBR } from '@/lib/status'
 
 const CAMPOS: Record<string, string> = {
@@ -12,7 +15,13 @@ const COR: Record<string, string> = {
   entrada: 'var(--serie-5)', saida: 'var(--serie-6)', registros_repetidos: 'var(--serie-7)',
 }
 
-export function LinhaDoTempo({ selecionar }: { selecionar: (cod: string) => void }) {
+type Props = {
+  selecionar: (cod: string) => void
+  mudaram: Awaited<ReturnType<typeof dados.mudaramUltima>>
+  verNoMapa: () => void
+}
+
+export function LinhaDoTempo({ selecionar, mudaram, verNoMapa }: Props) {
   const [porData, setPorData] = useState<{ data: string; campos: Record<string, number>; total: number }[] | null>(null)
   const [ultimas, setUltimas] = useState<dados.Linha[]>([])
 
@@ -50,6 +59,12 @@ export function LinhaDoTempo({ selecionar }: { selecionar: (cod: string) => void
           Toda segunda-feira o cadastro é baixado de novo e comparado com a semana anterior. Cada barra soma o que mudou:
           imóveis que entraram ou saíram do Sicar e os que mudaram de situação, condição, área ou perímetro, e registros repetidos na fonte.
         </p>
+        {mudaram && (
+          <Button type="button" variant="outline" size="sm" className="justify-self-start" onClick={verNoMapa}>
+            <MapPinned className="size-4" aria-hidden />
+            Ver no mapa os {numeroBR(mudaram.codigos.length)} imóveis que mudaram em {dataBR(mudaram.para)}
+          </Button>
+        )}
       </div>
       <ul aria-label="Legenda" className="flex flex-wrap gap-3 text-xs">
         {presentes.map((c) => (
@@ -74,7 +89,7 @@ export function LinhaDoTempo({ selecionar }: { selecionar: (cod: string) => void
       <table className="text-xs">
         <thead className="text-left text-muted-foreground">
           <tr><th className="py-1 pr-3 font-medium">Data</th><th className="pr-3 font-medium">Imóvel</th>
-              <th className="pr-3 font-medium">Campo</th><th className="font-medium">De → para</th></tr>
+              <th className="font-medium">O que mudou</th></tr>
         </thead>
         <tbody>
           {ultimas.map((m, i) => (
@@ -86,8 +101,7 @@ export function LinhaDoTempo({ selecionar }: { selecionar: (cod: string) => void
                   {m.cod_imovel as string}
                 </button>
               </td>
-              <td className="pr-3">{CAMPOS[m.campo as string] ?? (m.campo as string)}</td>
-              <td>{m.valor_de != null ? `${m.valor_de} → ${m.valor_para}` : ''}</td>
+              <td>{frase(m)}</td>
             </tr>
           ))}
         </tbody>
