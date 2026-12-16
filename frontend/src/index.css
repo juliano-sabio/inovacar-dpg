@@ -153,7 +153,7 @@
 .dark { --status-at: #4ade80; --status-pe: #fbbf24; --status-su: #f87171; --status-ca: #a8a29e; }
 
 /* Séries do gráfico "O que mudou": slots 1-7 da paleta categórica da skill dataviz, na ordem validada */
-:root { --serie-1: #257de0; --serie-2: #f47230; --serie-3: #00b894; --serie-4: #f2a600; --serie-5: #ee7fac; --serie-6: #008a17; --serie-7: #6a4ce2; }
+:root { --serie-1: #257de0; --serie-2: #f3661f; --serie-3: #00a484; --serie-4: #c28500; --serie-5: #ea6299; --serie-6: #008a17; --serie-7: #6a4ce2; }
 .dark { --serie-1: #338ced; --serie-2: #e76624; --serie-3: #00a888; --serie-4: #d28e05; --serie-5: #e24d8b; --serie-6: #0aac23; --serie-7: #9887ef; }
 
 /* Controles do MapLibre com alvo de toque de 36px */
