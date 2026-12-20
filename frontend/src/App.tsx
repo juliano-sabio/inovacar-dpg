@@ -68,12 +68,13 @@ export default function App() {
   }, [])
 
   useEffect(() => {
+    // o mapa aparece com o manifesto; filtros, lista e ficha esperam o DuckDB, que baixa em paralelo
+    dados.abrirMapa().then(setLimites).catch((e) => setErro(String(e)))
     dados.abrir()
       .then(async () => {
-        const [municipios, condicoes, lim] = await Promise.all([dados.municipios(), dados.condicoes(), dados.limites()])
+        const [municipios, condicoes] = await Promise.all([dados.municipios(), dados.condicoes()])
         setOpcoes({ municipios, condicoes })
         setMudaram(await dados.mudaramUltima())
-        setLimites(lim)
         setPronto(true)
       })
       .catch((e) => setErro(String(e)))
@@ -124,7 +125,7 @@ export default function App() {
     if (!pronto || filtros.municipio === undefined) return
     dados.caixaMunicipio(filtros.municipio).then((caixa) => setFoco((f) => ({ n: (f?.n ?? 0) + 1, caixa })))
   }, [pronto, filtros.municipio])
-  const ufAtual = pronto ? Object.entries(dados.manifesto.ufs)[0] : null
+  const ufAtual = limites ? Object.entries(dados.manifesto.ufs)[0] : null
 
   const link = (h: string, rotulo: string, ativo: boolean) => (
     <a href={`#/${h}`} aria-current={ativo ? 'page' : undefined}
@@ -191,7 +192,8 @@ export default function App() {
                     escuro={escuro} aoClicar={selecionar} foco={foco}
                     mudaram={mudaram} destacar={destacar} mudarDestacar={setDestacar} />
             )}
-            {aviso && <p role="status" className="absolute top-2 left-14 border bg-card px-2 py-1 text-xs">{aviso}</p>}
+            {!pronto && <p role="status" className="absolute top-2 left-14 border bg-card px-2 py-1 text-xs">Carregando a base de consulta…</p>}
+            {pronto && aviso && <p role="status" className="absolute top-2 left-14 border bg-card px-2 py-1 text-xs">{aviso}</p>}
             {cod && (
               <div className="absolute inset-x-2 bottom-10 grid max-h-[60%] grid-rows-[minmax(0,1fr)] sm:inset-x-auto sm:top-2 sm:right-2 sm:bottom-auto sm:max-h-[calc(100%-3rem)] sm:w-96">
                 {ficha ? (

@@ -3,6 +3,7 @@ import mvpWasm from '@duckdb/duckdb-wasm/dist/duckdb-mvp.wasm?url'
 import mvpWorker from '@duckdb/duckdb-wasm/dist/duckdb-browser-mvp.worker.js?url'
 import ehWasm from '@duckdb/duckdb-wasm/dist/duckdb-eh.wasm?url'
 import ehWorker from '@duckdb/duckdb-wasm/dist/duckdb-browser-eh.worker.js?url'
+import { PMTiles } from 'pmtiles'
 import { montarFiltro, SOBREPOSICOES, TEMAS, type Filtros } from './filtro'
 
 export type Linha = Record<string, unknown>
@@ -34,6 +35,7 @@ const arquivos = (tabela: string) =>
 const sem64 = (v: unknown) => (typeof v === 'bigint' ? Number(v) : v)
 
 export async function consultar(sql: string, params: unknown[] = []): Promise<Linha[]> {
+  await abrir()   // a busca pode chegar antes do DuckDB terminar de abrir
   const st = await con.prepare(sql)
   try {
     const tabela = await st.query(...params)
@@ -42,6 +44,15 @@ export async function consultar(sql: string, params: unknown[] = []): Promise<Li
     await st.close()
   }
 }
+
+/** Só o manifesto e a caixa do mapa: o bastante para desenhar o mapa sem esperar os 8 MB do DuckDB. */
+let inicio: Promise<[number, number, number, number]> | undefined
+export const abrirMapa = () => (inicio ??= (async () => {
+  manifesto = await (await fetch(url('manifesto.json'), { cache: 'no-cache' })).json()
+  const uf = Object.keys(manifesto.ufs)[0]
+  const h = await new PMTiles(urlVersao(`${uf}/imoveis.pmtiles`)).getHeader()
+  return [h.minLon, h.minLat, h.maxLon, h.maxLat] as [number, number, number, number]
+})())
 
 /** Abre o DuckDB no navegador e carrega as colunas leves. A geometria fica no Parquet remoto. */
 let abertura: Promise<void> | undefined
@@ -59,7 +70,7 @@ async function abrirDados() {
   // Content-Length comprimido; com estas opções o tamanho vem do GET bytes=0-0 + HEAD com Range (sem gzip).
   await db.open({ filesystem: { forceFullHTTPReads: false, allowFullHTTPReads: true, reliableHeadRequests: false } })
   con = await db.connect()
-  manifesto = await (await fetch(url('manifesto.json'), { cache: 'no-cache' })).json()
+  await abrirMapa()
   // tudo menos a geometria, que fica no Parquet remoto; inclui as colunas temáticas quando existem
   await con.query(`CREATE TABLE imoveis AS
     SELECT * EXCLUDE (id_feicao, geometry) FROM read_parquet(${arquivos('imoveis')}, union_by_name = true)`)
@@ -91,12 +102,6 @@ export const condicoes = () =>
   consultar(`SELECT condicao, count(*)::INTEGER AS n FROM imoveis WHERE condicao IS NOT NULL
              GROUP BY 1 ORDER BY 2 DESC`).then((l) => l.map((x) => x.condicao as string))
 
-export async function limites(): Promise<[number, number, number, number]> {
-  const [l] = await consultar(`SELECT min(bbox.xmin) AS a, min(bbox.ymin) AS b, max(bbox.xmax) AS c,
-                                      max(bbox.ymax) AS d FROM imoveis`)
-  return [l.a, l.b, l.c, l.d] as [number, number, number, number]
-}
-
 export async function ficha(cod: string) {
   const [reg] = await consultar(`SELECT * FROM imoveis WHERE cod_imovel = ?`, [cod])
   if (!reg) return null
@@ -120,7 +125,7 @@ export async function mudaramUltima(): Promise<{ de: string; para: string; codig
   return { de: l[0].de as string, para: l[0].para as string, codigos: [...new Set(l.map((x) => x.cod_imovel as string))] }
 }
 
-const carregarEspacial = () => (espacial ??= con.query('INSTALL spatial; LOAD spatial'))
+const carregarEspacial = () => (espacial ??= abrir().then(() => con.query('INSTALL spatial; LOAD spatial')))
 
 /** Geometria exata do imóvel. O bbox exato faz as estatísticas do Parquet (ordem Hilbert)
  *  descartarem os outros row groups: o navegador baixa só o trecho do imóvel. */
