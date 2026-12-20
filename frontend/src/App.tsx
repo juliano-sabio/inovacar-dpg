@@ -10,12 +10,15 @@ import { Resultados } from '@/components/Resultados'
 import { Verificacao } from '@/components/Verificacao'
 import * as dados from '@/lib/dados'
 import { temFiltro, type Filtros } from '@/lib/filtro'
+import { escreverEstado, lerEstado } from '@/lib/url'
 import { API, dataBR, numeroBR } from '@/lib/status'
 
 type Vista = { nome: 'mapa'; cod?: string } | { nome: 'mudancas' } | { nome: 'dicionario' } | { nome: 'estatisticas' } | { nome: 'verificacao' }
 
+const consulta = () => location.hash.split('?')[1] ?? ''
+
 function lerHash(): Vista {
-  const h = decodeURIComponent(location.hash.replace(/^#\/?/, ''))
+  const h = decodeURIComponent(location.hash.replace(/^#\/?/, '').split('?')[0])
   if (h === 'mudancas') return { nome: 'mudancas' }
   if (h === 'dicionario') return { nome: 'dicionario' }
   if (h === 'estatisticas') return { nome: 'estatisticas' }
@@ -39,7 +42,7 @@ export default function App() {
   const [erro, setErro] = useState<string | null>(null)
   const [pronto, setPronto] = useState(false)
   const [vista, setVista] = useState<Vista>(lerHash)
-  const [filtros, setFiltros] = useState<Filtros>({})
+  const [filtros, setFiltros] = useState<Filtros>(() => lerEstado(consulta()).filtros)
   const [pagina, setPagina] = useState(1)
   const [resultado, setResultado] = useState<{ total: number | null; linhas: dados.Linha[] }>({ total: null, linhas: [] })
   const [codigos, setCodigos] = useState<string[] | null>(null)
@@ -51,11 +54,15 @@ export default function App() {
   const [geometria, setGeometria] = useState<GeoJSON.Geometry | null>(null)
   const [foco, setFoco] = useState<Foco | null>(null)
   const [mudaram, setMudaram] = useState<Awaited<ReturnType<typeof dados.mudaramUltima>>>(null)
-  const [destacar, setDestacar] = useState(false)
+  const [destacar, setDestacar] = useState(() => lerEstado(consulta()).destacar)
   const escuro = useEscuro()
 
   useEffect(() => {
-    const ouvir = () => setVista(lerHash())
+    const ouvir = () => {
+      setVista(lerHash())
+      // link colado com filtros na mesma aba
+      if (consulta()) { const e = lerEstado(consulta()); setFiltros(e.filtros); setPagina(1); setDestacar(e.destacar) }
+    }
     addEventListener('hashchange', ouvir)
     return () => removeEventListener('hashchange', ouvir)
   }, [])
@@ -100,6 +107,14 @@ export default function App() {
     })
     return () => { vivo = false }
   }, [pronto, cod])
+
+  // a URL do mapa espelha filtros e destaque: o link pode ser compartilhado (sem novo item no histórico)
+  useEffect(() => {
+    if (vista.nome !== 'mapa') return
+    const q = escreverEstado(filtros, destacar)
+    const h = `#/${vista.cod ? `imovel/${encodeURIComponent(vista.cod)}` : ''}${q ? `?${q}` : ''}`
+    if (location.hash !== h) history.replaceState(null, '', h)
+  }, [vista, filtros, destacar])
 
   const selecionar = useCallback((c: string) => irPara(`/imovel/${encodeURIComponent(c)}`), [])
   const mudarFiltros = (f: Filtros) => { setFiltros(f); setPagina(1) }

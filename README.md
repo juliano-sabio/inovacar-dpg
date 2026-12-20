@@ -32,7 +32,9 @@ O piloto cobre **Roraima**: 30.380 imóveis na fotografia de 08/12/2026.
   a localização do aparelho.
 - **Filtros:** município e situação do cadastro à vista; em "Mais filtros", condição, faixa de área,
   "mudou desde", tema ambiental declarado e sobreposição apontada pelo Sicar (terra indígena, unidade
-  de conservação, quilombo, área embargada, terras da União).
+  de conservação, quilombo, área embargada, terras da União). Os filtros ficam no endereço da página,
+  com os mesmos nomes da API, então o link pode ser compartilhado já filtrado, por exemplo
+  `#/?municipio=1400209&status=SU` (imóveis suspensos em Caracaraí).
 - **Ficha do imóvel:** abre com um resumo em linguagem simples (situação do cadastro, área, Reserva
   Legal e vegetação declaradas, sobreposições apontadas pelo Sicar). Em "Ver detalhes técnicos" ficam
   o perímetro exato, a área de cada tema ambiental em hectares e em % do imóvel e o link da API. As
