@@ -5,6 +5,11 @@ on:
     workflows: ["Fotografia semanal do CAR"]
     types: [completed]
   workflow_dispatch:
+    inputs:
+      implantar:
+        description: Publicar no Pages (desmarcado, só monta o pacote e o deixa como artefato)
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -34,13 +39,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p coletas
-          temas=""
-          # a lista vem da mais nova para a mais antiga: dos temas basta a coleta mais recente
-          # ponytail: uma UF só; com várias UFs, guardar a mais recente de cada uma
+          temas=" "
+          # a lista vem da mais nova para a mais antiga: dos temas basta a coleta mais recente de cada UF
           for tag in $(gh release list --limit 1000 --json tagName --jq '.[].tagName | select(startswith("fotografia-"))'); do
+            uf=$(echo "$tag" | cut -d- -f2)
             gh release download "$tag" -D coletas --pattern 'fotografia_*.parquet'
-            if [ -z "$temas" ] && gh release download "$tag" -D coletas --pattern 'temas_*.parquet' --pattern 'cadastro_*.parquet'; then
-              temas="$tag"
+            if [[ "$temas" != *" $uf "* ]] && gh release download "$tag" -D coletas --pattern 'temas_*.parquet' --pattern 'cadastro_*.parquet'; then
+              temas="$temas$uf "
             fi
           done
           ls -la coletas
@@ -61,4 +66,5 @@ jobs:
         with:
           path: publico
       - id: deploy
+        if: github.event_name != 'workflow_dispatch' || inputs.implantar
         uses: actions/deploy-pages@v5

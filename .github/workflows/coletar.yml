@@ -6,8 +6,8 @@ on:
   workflow_dispatch:
     inputs:
       uf:
-        description: UF a coletar
-        default: rr
+        description: UF a coletar (vazio = todas)
+        default: ""
 
 permissions:
   contents: write
@@ -16,6 +16,11 @@ jobs:
   coletar:
     runs-on: ubuntu-latest
     timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      max-parallel: 1   # uma UF por vez: o Sicar é um serviço público
+      matrix:
+        uf: ${{ fromJSON(inputs.uf && format('["{0}"]', inputs.uf) || '["rr", "ap"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -23,12 +28,12 @@ jobs:
           python-version: "3.12"
       - run: pip install -r data-pipeline/requirements.txt
       - name: Coletar
-        run: python data-pipeline/coletar.py --uf "${{ inputs.uf || 'rr' }}" --saida coletas
+        run: python data-pipeline/coletar.py --uf "${{ matrix.uf }}" --saida coletas
       # Camadas temáticas: ~1 h em RR (medido em 10/12/2026). Se falharem, a fotografia dos imóveis sai assim mesmo.
       - name: Coletar temas
         continue-on-error: true
         timeout-minutes: 300
-        run: python data-pipeline/coletar.py --uf "${{ inputs.uf || 'rr' }}" --temas --saida coletas
+        run: python data-pipeline/coletar.py --uf "${{ matrix.uf }}" --temas --saida coletas
       - name: Publicar Release
         env:
           GH_TOKEN: ${{ github.token }}
