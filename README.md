@@ -141,6 +141,41 @@ cd backend && ../.venv/bin/python -m pytest         # um teste por endpoint, sob
 cd frontend && npm test                             # SQL do portal no DuckDB-WASM, contra a amostra
 ```
 
+## Quanto custa
+
+R$ 0 por mês. Tudo roda em planos gratuitos, e os números abaixo foram medidos em 20/12/2026 com
+Roraima (30.398 imóveis).
+
+| Peça | Serviço | Uso medido | Limite do plano gratuito |
+|---|---|---|---|
+| Portal e dados publicados | GitHub Pages | 422 MB (dados 340 MB + portal 82 MB) | 1 GB por site; 100 GB/mês de banda (limite flexível) |
+| Coleta semanal e publicação | GitHub Actions | ~11 min por semana (coleta 4 min, publicação 7 min) | grátis em repositório público, sem cota |
+| Histórico das fotografias | GitHub Releases | 5,9 MB por semana, mais 216 MB por coleta temática | sem limite de tamanho total nem de banda; até 2 GiB por arquivo |
+| API | Render (free) | 1 serviço, 0,1 CPU / 512 MB | 750 h/mês (cobre um serviço 24 h); dorme após 15 min sem uso |
+| Mapa de fundo e satélite | OpenFreeMap, Esri World Imagery | — | sem chave; atribuição exigida |
+
+**Quanto cada visita baixa.** A primeira visita transfere cerca de 14 MB do nosso site:
+- 8,3 MB do DuckDB-WASM, já comprimido;
+- 2,8 MB das colunas de `imoveis.parquet` (sem a geometria, que só é lida imóvel a imóvel);
+- 1,3 MB de sobreposições;
+- cerca de 1,4 MB de código, fontes e tiles dos imóveis.
+
+Os arquivos levam o hash da versão no endereço, então a visita seguinte usa o cache do navegador.
+Com 100 GB de banda, o Pages comporta perto de 7.000 primeiras visitas por mês antes do limite
+flexível. O mapa de fundo e as extensões do DuckDB vêm de outros servidores e não entram nessa conta.
+
+**Onde para de caber.** O que cresce é a camada temática: `temas.parquet` de Roraima tem 269 MB.
+Uma UF com cerca de três vezes esse volume de polígonos temáticos já passa do 1 GB do Pages. Daí em diante, os
+Parquet podem ir para qualquer armazenamento de objetos que aceite leitura por HTTP Range e CORS. No
+portal, muda só o endereço-base dos arquivos (a função `url` em `frontend/src/lib/dados.ts`); na API,
+a variável `CAR_DADOS`. A API não guarda dados: lê os mesmos arquivos publicados e é um container
+Docker (`backend/Dockerfile`), que roda em qualquer serviço que aceite Docker.
+
+Fontes dos limites: [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits),
+[GitHub Actions](https://docs.github.com/en/billing/managing-billing-for-your-products/managing-billing-for-github-actions/about-billing-for-github-actions),
+[Releases](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases),
+[Render free](https://render.com/docs/free).
+
 ## Limites conhecidos
 
 - Só Roraima no piloto. As outras UFs usam o mesmo código; falta só coletar.
