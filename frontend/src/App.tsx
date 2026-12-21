@@ -11,7 +11,7 @@ import { Verificacao } from '@/components/Verificacao'
 import * as dados from '@/lib/dados'
 import { temFiltro, type Filtros } from '@/lib/filtro'
 import { escreverEstado, lerEstado } from '@/lib/url'
-import { API, dataBR, numeroBR } from '@/lib/status'
+import { API, dataBR, diasDesde, numeroBR } from '@/lib/status'
 
 type Vista = { nome: 'mapa'; cod?: string } | { nome: 'mudancas' } | { nome: 'dicionario' } | { nome: 'estatisticas' } | { nome: 'verificacao' }
 
@@ -144,6 +144,8 @@ export default function App() {
           <p key={uf} className="text-xs text-muted-foreground">
             {uf.toUpperCase()}: fotografia de <span className="font-mono">{dataBR(m.ultima)}</span>,{' '}
             {numeroBR(m.imoveis)} imóveis
+            {/* a coleta é semanal: passou de 8 dias, a última falhou */}
+            {diasDesde(m.ultima) > 8 && <strong className="font-medium text-destructive"> (sem coleta nova há {diasDesde(m.ultima)} dias)</strong>}
           </p>
         ))}
         <nav aria-label="Seções" className="ml-auto flex flex-wrap items-center">

@@ -19,5 +19,8 @@ export const CORES_TEMA: Record<string, { claro: string; escuro: string }> = {
 export const API = 'https://inovacar-api.onrender.com'
 
 export const dataBR = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00:00`).toLocaleDateString('pt-BR')
+/** Dias inteiros entre a data (AAAA-MM-DD) e hoje. */
+export const diasDesde = (iso: string, hoje = new Date()) =>
+  Math.floor((hoje.getTime() - new Date(`${iso.slice(0, 10)}T12:00:00`).getTime()) / 86_400_000)
 export const numeroBR = (n: number, casas = 0) =>
   n.toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas })

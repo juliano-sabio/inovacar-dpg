@@ -19,8 +19,8 @@ e quando.
 | API (OpenAPI) | https://inovacar-api.onrender.com/docs |
 | Fotografias semanais | https://github.com/juliano-sabio/inovacar-dpg/releases |
 
-O piloto cobre **Roraima** e **Amapá**: 30.398 imóveis de RR (fotografia de 15/12/2026) e 17.859 do AP
-(fotografia de 21/12/2026).
+O piloto cobre **Roraima** e **Amapá**: 30.416 imóveis de RR e 17.859 do AP, na
+fotografia de 21/12/2026.
 
 ## O que dá para fazer
 
@@ -186,8 +186,9 @@ Fontes dos limites: [GitHub Pages](https://docs.github.com/en/pages/getting-star
   [Quanto custa](#quanto-custa)).
 - Em 20/12/2026 o Sicar recusou conexão dos runners do GitHub Actions (timeout), enquanto respondia
   normalmente de uma conexão brasileira. A primeira fotografia do AP foi coletada fora do Actions com o
-  mesmo `coletar.py`, e a Release diz isso. Se a recusa continuar, a coleta semanal falha e o portal mostra
-  a última fotografia publicada.
+  mesmo `coletar.py`, e a Release diz isso. Em 21/12 o Actions voltou a coletar RR normalmente. Quando uma
+  coleta falha, o portal mostra a última fotografia publicada e avisa no cabeçalho quantos dias ela tem,
+  depois de 8 dias.
 - Dos temas, entram Reserva Legal, APP, vegetação nativa e área consolidada. Hidrografia, uso restrito,
   servidão e infraestrutura existem no mesmo WFS e ficaram de fora.
 - As sobreposições com terra indígena, unidade de conservação etc. são as que o próprio Sicar calcula.
