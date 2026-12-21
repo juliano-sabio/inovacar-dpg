@@ -12,12 +12,13 @@ const pct = (a: number, b: number) => (b ? `${numeroBR((100 * a) / b, 1)}%` : '�
 
 type Props = {
   uf: string
-  fotografia: string
+  /** [uf, data da última fotografia] */
+  fotografias: [string, string][]
   municipios: { cod: number; municipio: string }[]
   abrirNoMapa: (f: Filtros) => void
 }
 
-export function Estatisticas({ uf, fotografia, municipios, abrirNoMapa }: Props) {
+export function Estatisticas({ uf, fotografias, municipios, abrirNoMapa }: Props) {
   const [mun, setMun] = useState<number>()
   const [est, setEst] = useState<Est | null>(null)
   const [amb, setAmb] = useState<Ambiental | null>(null)
@@ -39,9 +40,12 @@ export function Estatisticas({ uf, fotografia, municipios, abrirNoMapa }: Props)
   return (
     <div className="mx-auto grid max-w-4xl gap-5">
       <div className="grid gap-1">
-        <h2 className="text-base font-semibold">Estatísticas de {nome ?? uf.toUpperCase()}</h2>
+        <h2 className="text-base font-semibold">Estatísticas de {nome ?? uf}</h2>
         <p className="text-xs text-muted-foreground">
-          Retrato do cadastro em <span className="font-mono">{dataBR(fotografia)}</span>. Clique num município ou numa
+          Retrato do cadastro em{' '}
+          {fotografias.map(([u, d], i) => (
+            <span key={u}>{i > 0 && ' e '}<span className="font-mono">{dataBR(d)}</span> ({u.toUpperCase()})</span>
+          ))}. Clique num município ou numa
           área protegida para ver esses imóveis no mapa. Para sistemas, os mesmos números saem em{' '}
           <code className="font-mono">/estatisticas/&#123;município&#125;</code> da API.
         </p>
@@ -52,7 +56,7 @@ export function Estatisticas({ uf, fotografia, municipios, abrirNoMapa }: Props)
         <Select value={mun?.toString() ?? TODOS} onValueChange={(v) => setMun(v === TODOS ? undefined : Number(v))}>
           <SelectTrigger id="e-municipio" className="w-full"><SelectValue /></SelectTrigger>
           <SelectContent>
-            <SelectItem value={TODOS}>{uf.toUpperCase()} inteira</SelectItem>
+            <SelectItem value={TODOS}>Todos os municípios</SelectItem>
             {municipios.map((m) => <SelectItem key={m.cod} value={String(m.cod)}>{m.municipio}</SelectItem>)}
           </SelectContent>
         </Select>

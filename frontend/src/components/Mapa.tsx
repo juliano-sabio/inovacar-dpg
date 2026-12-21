@@ -26,7 +26,7 @@ const COR_MUDOU = { claro: '#0e7490', escuro: '#22d3ee' }
 export type Foco = { n: number; caixa?: [number, number, number, number]; ponto?: [number, number] }
 
 type Props = {
-  uf: string
+  ufs: string[]
   limites: [number, number, number, number]
   codigos: string[] | null
   geometria: GeoJSON.Geometry | null
@@ -51,30 +51,36 @@ function caixa(g: GeoJSON.Geometry): [number, number, number, number] {
   return [x0, y0, x1, y1]
 }
 
-function adicionarCamadas(m: maplibregl.Map, uf: string, escuro: boolean) {
+/** Um PMTiles por UF; cada camada leva o sufixo da UF. */
+function adicionarCamadas(m: maplibregl.Map, ufs: string[], escuro: boolean) {
   const tema = escuro ? 'escuro' : 'claro'
   m.addSource('satelite', { type: 'raster', tiles: [SATELITE], tileSize: 256, maxzoom: 19,
                             attribution: 'Imagem: Esri, Maxar, Earthstar Geographics' })
   m.addLayer({ id: 'satelite', type: 'raster', source: 'satelite', layout: { visibility: 'none' } })
   const cor = ['match', ['get', 'status_imovel'],
     ...Object.entries(CORES_STATUS).flatMap(([s, c]) => [s, c[tema]]), '#888888'] as unknown as maplibregl.ExpressionSpecification
-  m.addSource('imoveis', { type: 'vector', url: `pmtiles://${urlVersao(`${uf}/imoveis.pmtiles`)}` })
-  m.addLayer({ id: 'imoveis-preenchimento', type: 'fill', source: 'imoveis', 'source-layer': 'imoveis',
-               paint: { 'fill-color': cor, 'fill-opacity': 0.3 } })
-  m.addLayer({ id: 'imoveis-contorno', type: 'line', source: 'imoveis', 'source-layer': 'imoveis',
-               paint: { 'line-color': cor, 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 0.3, 12, 1.2] } })
-  const temas = `${uf}/temas.pmtiles`
-  if (manifesto.arquivos[temas]) {
-    m.addSource('temas', { type: 'vector', url: `pmtiles://${urlVersao(temas)}` })
+  for (const uf of ufs) {
+    m.addSource(`imoveis-${uf}`, { type: 'vector', url: `pmtiles://${urlVersao(`${uf}/imoveis.pmtiles`)}` })
+    m.addLayer({ id: `imoveis-preenchimento-${uf}`, type: 'fill', source: `imoveis-${uf}`, 'source-layer': 'imoveis',
+                 paint: { 'fill-color': cor, 'fill-opacity': 0.3 } })
+    m.addLayer({ id: `imoveis-contorno-${uf}`, type: 'line', source: `imoveis-${uf}`, 'source-layer': 'imoveis',
+                 paint: { 'line-color': cor, 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 0.3, 12, 1.2] } })
+  }
+  for (const uf of ufs) {
+    const temas = `${uf}/temas.pmtiles`
+    if (!manifesto.arquivos[temas]) continue
+    m.addSource(`temas-${uf}`, { type: 'vector', url: `pmtiles://${urlVersao(temas)}` })
     for (const t of Object.keys(TEMAS)) {
       const c = CORES_TEMA[t][tema]
-      m.addLayer({ id: `tema-${t}`, type: 'fill', source: 'temas', 'source-layer': t,
+      m.addLayer({ id: `tema-${t}-${uf}`, type: 'fill', source: `temas-${uf}`, 'source-layer': t,
                    layout: { visibility: 'none' }, paint: { 'fill-color': c, 'fill-opacity': 0.45, 'fill-outline-color': c } })
     }
   }
-  m.addLayer({ id: 'mudou', type: 'line', source: 'imoveis', 'source-layer': 'imoveis',
-               layout: { visibility: 'none' }, filter: ['literal', false],
-               paint: { 'line-color': COR_MUDOU[tema], 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 1.5, 12, 3] } })
+  for (const uf of ufs) {
+    m.addLayer({ id: `mudou-${uf}`, type: 'line', source: `imoveis-${uf}`, 'source-layer': 'imoveis',
+                 layout: { visibility: 'none' }, filter: ['literal', false],
+                 paint: { 'line-color': COR_MUDOU[tema], 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 1.5, 12, 3] } })
+  }
   m.addSource('selecionado', { type: 'geojson', data: VAZIO })
   m.addLayer({ id: 'selecionado-fundo', type: 'fill', source: 'selecionado',
                paint: { 'fill-color': escuro ? '#ffffff' : '#111111', 'fill-opacity': 0.15 } })
@@ -82,33 +88,35 @@ function adicionarCamadas(m: maplibregl.Map, uf: string, escuro: boolean) {
                paint: { 'line-color': escuro ? '#ffffff' : '#111111', 'line-width': 3 } })
 }
 
-export function Mapa({ uf, limites, codigos, geometria, escuro, aoClicar, foco, mudaram, destacar, mudarDestacar }: Props) {
+export function Mapa({ ufs, limites, codigos, geometria, escuro, aoClicar, foco, mudaram, destacar, mudarDestacar }: Props) {
   const div = useRef<HTMLDivElement>(null)
   const mapa = useRef<maplibregl.Map | null>(null)
   const marcador = useRef<maplibregl.Marker | null>(null)
   const [ligados, setLigados] = useState<Tema[]>([])
   const [satelite, setSatelite] = useState(false)
-  const atual = useRef({ codigos, geometria, escuro, aoClicar, ligados, satelite, mudaram, destacar })
-  atual.current = { codigos, geometria, escuro, aoClicar, ligados, satelite, mudaram, destacar }
-  const temTemas = Boolean(manifesto.arquivos[`${uf}/temas.pmtiles`])
+  const atual = useRef({ ufs, codigos, geometria, escuro, aoClicar, ligados, satelite, mudaram, destacar })
+  atual.current = { ufs, codigos, geometria, escuro, aoClicar, ligados, satelite, mudaram, destacar }
+  const temTemas = ufs.some((uf) => manifesto.arquivos[`${uf}/temas.pmtiles`])
   const estiloAplicado = useRef(escuro)
 
   function aplicar(m: maplibregl.Map) {
-    if (!m.getLayer('imoveis-preenchimento')) return
+    if (!m.getSource('selecionado')) return
     const filtro = (atual.current.codigos
       ? ['in', ['get', 'cod_imovel'], ['literal', atual.current.codigos]] : null) as FilterSpecification | null
-    m.setFilter('imoveis-preenchimento', filtro)
-    m.setFilter('imoveis-contorno', filtro)
+    const mud = atual.current.mudaram
+    for (const uf of atual.current.ufs) {
+      m.setFilter(`imoveis-preenchimento-${uf}`, filtro)
+      m.setFilter(`imoveis-contorno-${uf}`, filtro)
+      m.setFilter(`mudou-${uf}`, (mud ? ['all', ['in', ['get', 'cod_imovel'], ['literal', mud.codigos]], ...(filtro ? [filtro] : [])]
+                                    : ['literal', false]) as FilterSpecification)
+      m.setLayoutProperty(`mudou-${uf}`, 'visibility', mud && atual.current.destacar ? 'visible' : 'none')
+      for (const t of Object.keys(TEMAS)) {
+        if (m.getLayer(`tema-${t}-${uf}`))
+          m.setLayoutProperty(`tema-${t}-${uf}`, 'visibility', atual.current.ligados.includes(t as Tema) ? 'visible' : 'none')
+      }
+    }
     ;(m.getSource('selecionado') as GeoJSONSource).setData(atual.current.geometria ?? VAZIO)
     m.setLayoutProperty('satelite', 'visibility', atual.current.satelite ? 'visible' : 'none')
-    const mud = atual.current.mudaram
-    m.setFilter('mudou', (mud ? ['all', ['in', ['get', 'cod_imovel'], ['literal', mud.codigos]], ...(filtro ? [filtro] : [])]
-                               : ['literal', false]) as FilterSpecification)
-    m.setLayoutProperty('mudou', 'visibility', mud && atual.current.destacar ? 'visible' : 'none')
-    for (const t of Object.keys(TEMAS)) {
-      if (m.getLayer(`tema-${t}`))
-        m.setLayoutProperty(`tema-${t}`, 'visibility', atual.current.ligados.includes(t as Tema) ? 'visible' : 'none')
-    }
   }
 
   useEffect(() => {
@@ -117,17 +125,18 @@ export function Mapa({ uf, limites, codigos, geometria, escuro, aoClicar, foco, 
       bounds: limites, fitBoundsOptions: { padding: 24 }, attributionControl: { compact: true },
     })
     m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-left')
-    m.on('style.load', () => { adicionarCamadas(m, uf, atual.current.escuro); aplicar(m) })
-    m.on('click', 'imoveis-preenchimento', (e) => {
+    m.on('style.load', () => { adicionarCamadas(m, ufs, atual.current.escuro); aplicar(m) })
+    const clicaveis = ufs.map((uf) => `imoveis-preenchimento-${uf}`)
+    m.on('click', clicaveis, (e) => {
       const cod = e.features?.[0]?.properties?.cod_imovel
       if (cod) atual.current.aoClicar(cod)
     })
-    m.on('mouseenter', 'imoveis-preenchimento', () => { m.getCanvas().style.cursor = 'pointer' })
-    m.on('mouseleave', 'imoveis-preenchimento', () => { m.getCanvas().style.cursor = '' })
+    m.on('mouseenter', clicaveis, () => { m.getCanvas().style.cursor = 'pointer' })
+    m.on('mouseleave', clicaveis, () => { m.getCanvas().style.cursor = '' })
     mapa.current = m
     return () => m.remove()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [uf])
+  }, [ufs])
 
   useEffect(() => {
     if (!mapa.current || estiloAplicado.current === escuro) return

@@ -311,7 +311,8 @@ Gerado em {e(manifesto['gerado_em'])}. Código: <a href="{REPO}">{REPO}</a>.</p>
         for d in dic["por_uf"][uf]["divergencias"]:
             partes.append(f"<li>{d['imoveis']} imóveis: {e(d['descricao'])}</li>\n")
         partes.append("</ul>\n")
-    uf = next(iter(manifesto["ufs"]))
+    # as coordenadas do exemplo são de Boa Vista
+    uf = "rr" if "rr" in manifesto["ufs"] else next(iter(manifesto["ufs"]))
     partes.append(f"""<h2>Consultar sem baixar o arquivo inteiro</h2>
 <p>Os arquivos aceitam leitura por partes (HTTP Range). No DuckDB:</p>
 <pre><code>INSTALL httpfs; LOAD httpfs; INSTALL spatial; LOAD spatial;

@@ -49,9 +49,9 @@ export async function consultar(sql: string, params: unknown[] = []): Promise<Li
 let inicio: Promise<[number, number, number, number]> | undefined
 export const abrirMapa = () => (inicio ??= (async () => {
   manifesto = await (await fetch(url('manifesto.json'), { cache: 'no-cache' })).json()
-  const uf = Object.keys(manifesto.ufs)[0]
-  const h = await new PMTiles(urlVersao(`${uf}/imoveis.pmtiles`)).getHeader()
-  return [h.minLon, h.minLat, h.maxLon, h.maxLat] as [number, number, number, number]
+  const hs = await Promise.all(Object.keys(manifesto.ufs).map((uf) => new PMTiles(urlVersao(`${uf}/imoveis.pmtiles`)).getHeader()))
+  return [Math.min(...hs.map((h) => h.minLon)), Math.min(...hs.map((h) => h.minLat)),
+          Math.max(...hs.map((h) => h.maxLon)), Math.max(...hs.map((h) => h.maxLat))]
 })())
 
 /** Abre o DuckDB no navegador e carrega as colunas leves. A geometria fica no Parquet remoto. */

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Busca } from '@/components/Busca'
 import { Dicionario } from '@/components/Dicionario'
 import { Estatisticas } from '@/components/Estatisticas'
@@ -125,7 +125,9 @@ export default function App() {
     if (!pronto || filtros.municipio === undefined) return
     dados.caixaMunicipio(filtros.municipio).then((caixa) => setFoco((f) => ({ n: (f?.n ?? 0) + 1, caixa })))
   }, [pronto, filtros.municipio])
-  const ufAtual = limites ? Object.entries(dados.manifesto.ufs)[0] : null
+  const ufs = useMemo(() => (limites ? Object.entries(dados.manifesto.ufs) : []), [limites])
+  const siglas = useMemo(() => ufs.map(([uf]) => uf), [ufs])
+  const nomeUfs = siglas.map((uf) => uf.toUpperCase()).join(' e ')
 
   const link = (h: string, rotulo: string, ativo: boolean) => (
     <a href={`#/${h}`} aria-current={ativo ? 'page' : undefined}
@@ -138,12 +140,12 @@ export default function App() {
     <div className="grid h-dvh grid-rows-[auto_1fr] bg-background font-sans text-sm text-foreground">
       <header className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b px-3 py-1.5">
         <h1 className="text-base font-semibold">CAR em arquivos abertos</h1>
-        {ufAtual && (
-          <p className="text-xs text-muted-foreground">
-            {ufAtual[0].toUpperCase()}: fotografia de <span className="font-mono">{dataBR(ufAtual[1].ultima)}</span>,{' '}
-            {numeroBR(ufAtual[1].imoveis)} imóveis
+        {ufs.map(([uf, m]) => (
+          <p key={uf} className="text-xs text-muted-foreground">
+            {uf.toUpperCase()}: fotografia de <span className="font-mono">{dataBR(m.ultima)}</span>,{' '}
+            {numeroBR(m.imoveis)} imóveis
           </p>
-        )}
+        ))}
         <nav aria-label="Seções" className="ml-auto flex flex-wrap items-center">
           {link('', 'Mapa', vista.nome === 'mapa')}
           {link('mudancas', 'O que mudou', vista.nome === 'mudancas')}
@@ -166,8 +168,8 @@ export default function App() {
         </main>
       ) : vista.nome === 'estatisticas' ? (
         <main className="overflow-y-auto p-4">
-          {pronto && ufAtual && (
-            <Estatisticas uf={ufAtual[0]} fotografia={ufAtual[1].ultima} municipios={opcoes.municipios}
+          {pronto && (
+            <Estatisticas uf={nomeUfs} fotografias={ufs.map(([u, m]) => [u, m.ultima])} municipios={opcoes.municipios}
                           abrirNoMapa={(f) => { mudarFiltros(f); irPara('/') }} />
           )}
         </main>
@@ -187,8 +189,8 @@ export default function App() {
                         mudarPagina={setPagina} selecionado={cod} selecionar={selecionar} />
           </aside>
           <div className="relative min-h-0">
-            {ufAtual && limites && (
-              <Mapa uf={ufAtual[0]} limites={limites} codigos={codigos} geometria={geometria}
+            {limites && (
+              <Mapa ufs={siglas} limites={limites} codigos={codigos} geometria={geometria}
                     escuro={escuro} aoClicar={selecionar} foco={foco}
                     mudaram={mudaram} destacar={destacar} mudarDestacar={setDestacar} />
             )}
@@ -198,7 +200,7 @@ export default function App() {
               <div className="absolute inset-x-2 bottom-10 grid max-h-[60%] grid-rows-[minmax(0,1fr)] sm:inset-x-auto sm:top-2 sm:right-2 sm:bottom-auto sm:max-h-[calc(100%-3rem)] sm:w-96">
                 {ficha ? (
                   <FichaImovel ficha={ficha} fechar={() => irPara('/')} selecionar={selecionar}
-                               primeiraFotografia={ufAtual?.[1].fotografias[0].data ?? ''} temas={dados.temTemas()} />
+                               primeiraFotografia={dados.manifesto.ufs[String(ficha.reg.uf).toLowerCase()]?.fotografias[0].data ?? ''} temas={dados.temTemas()} />
                 ) : (
                   <p role="status" className="border bg-card p-3 text-xs">Carregando {cod}…</p>
                 )}

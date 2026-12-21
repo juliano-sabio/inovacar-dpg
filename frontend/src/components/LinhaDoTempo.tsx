@@ -34,7 +34,7 @@ export function LinhaDoTempo({ selecionar, mudaram, verNoMapa }: Props) {
     dados.ultimasMudancas().then(setUltimas)
   }, [])
 
-  const fotos = Object.values(dados.manifesto.ufs)[0].fotografias.map((f) => f.data)
+  const fotos = [...new Set(Object.values(dados.manifesto.ufs).flatMap((u) => u.fotografias.map((f) => f.data)))].sort()
   if (porData === null) return <div aria-busy="true" className="h-40 animate-pulse bg-muted" />
   if (porData.length === 0) {
     return (

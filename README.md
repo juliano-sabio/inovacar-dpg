@@ -19,7 +19,8 @@ e quando.
 | API (OpenAPI) | https://inovacar-api.onrender.com/docs |
 | Fotografias semanais | https://github.com/juliano-sabio/inovacar-dpg/releases |
 
-O piloto cobre **Roraima**: 30.380 imóveis na fotografia de 08/12/2026.
+O piloto cobre **Roraima** e **Amapá**: 30.398 imóveis de RR (fotografia de 15/12/2026) e 17.859 do AP
+(fotografia de 21/12/2026).
 
 ## O que dá para fazer
 
@@ -143,29 +144,32 @@ cd frontend && npm test                             # SQL do portal no DuckDB-WA
 
 ## Quanto custa
 
-R$ 0 por mês. Tudo roda em planos gratuitos, e os números abaixo foram medidos em 20/12/2026 com
-Roraima (30.398 imóveis).
+R$ 0 por mês. Tudo roda em planos gratuitos, e os números abaixo foram medidos em 21/12/2026 com
+Roraima e Amapá (48.257 imóveis).
 
 | Peça | Serviço | Uso medido | Limite do plano gratuito |
 |---|---|---|---|
-| Portal e dados publicados | GitHub Pages | 422 MB (dados 340 MB + portal 82 MB) | 1 GB por site; 100 GB/mês de banda (limite flexível) |
+| Portal e dados publicados | GitHub Pages | 732 MB (RR 340 MB + AP 310 MB + portal 82 MB) | 1 GB por site; 100 GB/mês de banda (limite flexível) |
 | Coleta semanal e publicação | GitHub Actions | ~11 min por semana (coleta 4 min, publicação 7 min) | grátis em repositório público, sem cota |
-| Histórico das fotografias | GitHub Releases | 5,9 MB por semana, mais 216 MB por coleta temática | sem limite de tamanho total nem de banda; até 2 GiB por arquivo |
+| Histórico das fotografias | GitHub Releases | ~11 MB por semana, mais ~450 MB por coleta temática das duas UFs | sem limite de tamanho total nem de banda; até 2 GiB por arquivo |
 | API | Render (free) | 1 serviço, 0,1 CPU / 512 MB | 750 h/mês (cobre um serviço 24 h); dorme após 15 min sem uso |
 | Mapa de fundo e satélite | OpenFreeMap, Esri World Imagery | — | sem chave; atribuição exigida |
 
-**Quanto cada visita baixa.** A primeira visita transfere cerca de 14 MB do nosso site:
+**Quanto cada visita baixa.** A primeira visita transfere cerca de 16 MB do nosso site:
 - 8,3 MB do DuckDB-WASM, já comprimido;
-- 2,8 MB das colunas de `imoveis.parquet` (sem a geometria, que só é lida imóvel a imóvel);
-- 1,3 MB de sobreposições;
-- cerca de 1,4 MB de código, fontes e tiles dos imóveis.
+- 4,5 MB das colunas de `imoveis.parquet` das duas UFs (sem a geometria, que só é lida imóvel a imóvel);
+- 2,0 MB de sobreposições;
+- cerca de 1,5 MB de código, fontes e tiles dos imóveis.
+
+O mapa aparece antes de o DuckDB terminar. Medido em 20/12/2026, só com RR, em 4G simulada: mapa em 2,9 s,
+lista e filtros em 36,8 s.
 
 Os arquivos levam o hash da versão no endereço, então a visita seguinte usa o cache do navegador.
-Com 100 GB de banda, o Pages comporta perto de 7.000 primeiras visitas por mês antes do limite
+Com 100 GB de banda, o Pages comporta perto de 6.000 primeiras visitas por mês antes do limite
 flexível. O mapa de fundo e as extensões do DuckDB vêm de outros servidores e não entram nessa conta.
 
-**Onde para de caber.** O que cresce é a camada temática: `temas.parquet` de Roraima tem 269 MB.
-Uma UF com cerca de três vezes esse volume de polígonos temáticos já passa do 1 GB do Pages. Daí em diante, os
+**Onde para de caber.** O que cresce é a camada temática: `temas.parquet` tem 269 MB em Roraima e
+262 MB no Amapá, mesmo com 40% menos imóveis. Uma terceira UF do mesmo porte já passa do 1 GB do Pages. Daí em diante, os
 Parquet podem ir para qualquer armazenamento de objetos que aceite leitura por HTTP Range e CORS. No
 portal, muda só o endereço-base dos arquivos (a função `url` em `frontend/src/lib/dados.ts`); na API,
 a variável `CAR_DADOS`. A API não guarda dados: lê os mesmos arquivos publicados e é um container
@@ -178,7 +182,12 @@ Fontes dos limites: [GitHub Pages](https://docs.github.com/en/pages/getting-star
 
 ## Limites conhecidos
 
-- Só Roraima no piloto. As outras UFs usam o mesmo código; falta só coletar.
+- Só Roraima e Amapá no piloto. As outras UFs usam o mesmo código; falta coletar e caber no Pages (ver
+  [Quanto custa](#quanto-custa)).
+- Em 20/12/2026 o Sicar recusou conexão dos runners do GitHub Actions (timeout), enquanto respondia
+  normalmente de uma conexão brasileira. A primeira fotografia do AP foi coletada fora do Actions com o
+  mesmo `coletar.py`, e a Release diz isso. Se a recusa continuar, a coleta semanal falha e o portal mostra
+  a última fotografia publicada.
 - Dos temas, entram Reserva Legal, APP, vegetação nativa e área consolidada. Hidrografia, uso restrito,
   servidão e infraestrutura existem no mesmo WFS e ficaram de fora.
 - As sobreposições com terra indígena, unidade de conservação etc. são as que o próprio Sicar calcula.
